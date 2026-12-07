@@ -62,10 +62,13 @@ jobs:
           tag="${GITHUB_REF_NAME}"
           prefix="MontiClass-${tag}"
           mkdir -p bundle assets
-          cp dist/monticlass.bin        "bundle/${prefix}-app.bin"
-          cp dist/monticlass.elf        "bundle/${prefix}-app.elf"
-          cp dist/bootloader.bin        "bundle/${prefix}-bootloader.bin"
-          cp dist/partition-table.bin   "bundle/${prefix}-partition-table.bin"
+          # upload-artifact 会保留公共父目录 build/：下载后是 bootloader/ 与 partition_table/ 子目录
+          echo "---- dist 内容 ----"
+          find dist -type f -printf '%p %s\n' | sort
+          cp dist/monticlass.bin                              "bundle/${prefix}-app.bin"
+          cp dist/monticlass.elf                              "bundle/${prefix}-app.elf"
+          cp dist/bootloader/bootloader.bin                   "bundle/${prefix}-bootloader.bin"
+          cp dist/partition_table/partition-table.bin          "bundle/${prefix}-partition-table.bin"
           ( cd bundle && sha256sum ./* > SHA256SUMS.txt )
           cp bundle/* assets/
           tar -C bundle -czf "assets/${prefix}.tar.gz" .

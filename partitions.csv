@@ -1,0 +1,5 @@
+﻿# MontiClass 单应用分区表（对应 Arduino 版的 default_16MB.csv 容量）
+# Name,     Type, SubType, Offset,   Size,     Flags
+nvs,        data, nvs,     0x9000,   0x6000,
+phy_init,   data, phy,     0xf000,   0x1000,
+factory,    app,  factory, 0x10000,  0x400000,

@@ -1,0 +1,528 @@
+
+<!doctype html>
+<html lang="zh-CN">
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>教室环境监测器</title
+  >
+  <body><style>
+:root{
+  --ink:#37352f; --paper:#f7f6f3; --white:#ffffff; --hover:#efedea; --hair:#e9e7e4;
+  --link:#2eaadc; --red:#eb5757; --muted:rgba(55,53,47,.6);
+  --sidebar-w:240px;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{
+  margin:0 auto; max-width:1280px; padding:32px;
+  background:var(--paper); color:var(--ink);
+  font:400 14px/1.6 ui-sans-serif,system-ui,-apple-system,"Segoe UI","PingFang SC",sans-serif;
+  display:grid; grid-template-columns:var(--sidebar-w) minmax(0,1fr); gap:40px; align-items:start;
+  -webkit-font-smoothing:antialiased;
+}
+a{color:var(--link);text-decoration:none}
+a:hover{text-decoration:underline}
+h1{font-size:32px;line-height:1.2;font-weight:600;letter-spacing:-.01em;margin:0 0 8px}
+h2{font-size:20px;line-height:1.4;font-weight:500;margin:0 0 12px}
+h3{font-size:16px;line-height:1.4;font-weight:600;margin:24px 0 8px}
+p{margin:0 0 8px}
+.muted{color:var(--muted);font-size:12px;line-height:1.4}
+.status{margin-top:8px}
+.status.error{color:var(--red)}
+
+/* ---------- 侧边栏 ---------- */
+.sidebar{position:sticky;top:32px;display:flex;flex-direction:column;gap:16px;min-width:0}
+.sidebar-brand{font-size:13px;font-weight:600;letter-spacing:.02em;color:var(--muted);padding:4px 8px}
+.side-nav{display:flex;flex-direction:column;gap:2px}
+.block-row{display:flex;align-items:center;gap:8px;padding:4px 8px;border-radius:4px;
+  color:var(--ink);font-size:14px;line-height:1.6;text-decoration:none;transition:background-color 150ms}
+.block-row:hover{background:var(--hover);text-decoration:none}
+.block-row:focus-visible{background:var(--hover);outline:1px solid var(--hair)}
+.block-row[aria-current="page"]{font-weight:600}
+.handle{position:relative;flex:0 0 16px;width:16px;height:16px;opacity:0;transition:opacity 150ms}
+.handle::before{content:"";position:absolute;left:4px;top:4px;width:2px;height:2px;background:var(--muted);
+  box-shadow:4px 0 var(--muted),0 4px var(--muted),4px 4px var(--muted),0 8px var(--muted),4px 8px var(--muted)}
+.block-row:hover .handle,.block-row:focus-visible .handle{opacity:1}
+.sidebar-foot{padding:0 8px;color:var(--muted);font-size:12px}
+
+/* ---------- 正文白纸页 ---------- */
+.doc{min-width:0;background:var(--white);border:1px solid var(--hair);border-radius:4px;
+  padding:40px 48px 56px}
+
+/* ---------- 区块：平铺 + 1px 分隔 ---------- */
+.card{border:0;border-top:1px solid var(--hair);border-radius:0;background:none;padding:24px 0 0;margin:0}
+.doc>.card:first-of-type{border-top:0;padding-top:0}
+.card+.card{margin-top:24px}
+#network{margin:0 0 8px}
+
+/* ---------- 数据行 ---------- */
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:0 24px}
+.grid>div{padding:10px 0;border-bottom:1px solid var(--hair);min-width:0}
+/* 阈值页：滑块行两列排布 */
+.grid-fields{grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:0 32px}
+.grid-fields label.row.slider{grid-template-columns:minmax(0,1fr) 52px;row-gap:4px;align-items:center}
+.grid-fields label.row.slider>.lbl{grid-column:1/-1}
+.grid-fields label.row.slider>input{grid-column:1;grid-row:2}
+.grid-fields label.row.slider>output{grid-column:2;grid-row:2}
+.value{font-size:24px;line-height:1.3;font-weight:600;letter-spacing:-.01em;font-variant-numeric:tabular-nums;margin-top:2px}
+.network-details{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:0 24px;margin:0 0 8px}
+.network-details>div{padding:10px 0;border-bottom:1px solid var(--hair);min-width:0}
+.network-details strong{display:block;margin-top:2px;font-weight:500;font-variant-numeric:tabular-nums}
+
+/* ---------- 表单：标签在左、控件限宽、行间 hairline ---------- */
+form{display:flex;flex-direction:column}
+form>button{align-self:flex-end;margin-top:16px}
+label.row{
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(0,260px);
+  gap:4px 16px;align-items:center;
+  padding:10px 0;margin:0;border-bottom:1px solid var(--hair);
+  font-size:14px;font-weight:400;letter-spacing:0;color:var(--ink);
+}
+label.row>.lbl{min-width:0;line-height:1.6}
+label.row.slider{grid-template-columns:minmax(0,1fr) minmax(160px,320px) 52px}
+label.row.slider>output{text-align:right;font-variant-numeric:tabular-nums;font-weight:500}
+input,select,textarea{
+  width:100%;margin:0;padding:4px 2px;border:0;border-bottom:1px solid var(--hair);
+  border-radius:0;background:transparent;color:var(--ink);font:400 14px/1.6 inherit;
+  transition:border-color 150ms;
+}
+input:focus,select:focus,textarea:focus{outline:none;border-bottom-color:var(--ink)}
+input[type=range]{border:0;padding:0;accent-color:var(--ink)}
+textarea{min-height:72px}
+.actions{display:flex;justify-content:flex-end;gap:8px;margin-top:24px}
+
+/* ---------- 按钮：ghost；主行动蓝底 ---------- */
+button{font:500 13px/1.4 inherit;color:var(--ink);background:var(--white);border:1px solid var(--hair);
+  border-radius:4px;padding:4px 8px;cursor:pointer;transition:background-color 150ms,color 150ms,border-color 150ms}
+button:hover{background:var(--hover)}
+button:active{background:#e3e1db}
+button:disabled{opacity:.5;cursor:not-allowed}
+button.auto,form button,.actions button{background:var(--link);color:#fff;border-color:var(--link)}
+button.auto:hover,form button:hover,.actions button:hover{background:#1f93c0;border-color:#1f93c0}
+button.danger{color:var(--red);border-color:var(--hair)}
+
+/* ---------- Callout ---------- */
+.readout,.rtc-card .rtc-readout,.item{background:var(--hover);border:0;border-radius:4px;padding:12px 16px;margin:12px 0}
+.grid>.item{padding:12px 16px;border-bottom:0;border-radius:4px;margin:0 0 8px;font-size:12px;line-height:1.4;color:var(--muted)}
+.grid>.item strong{color:var(--ink);font-size:16px}
+.readout strong,.item strong{display:block;margin-top:4px;font-size:16px;font-weight:600;
+  font-variant-numeric:tabular-nums;word-break:break-word}
+.rtc-card .rtc-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:0 24px}
+.rtc-card .rtc-fields label.row{grid-template-columns:1fr;align-items:start;border-bottom:0;padding:0 0 8px}
+.rtc-card .rtc-fields input{border-bottom:1px solid var(--hair)}
+
+/* ---------- 行内小控件 ---------- */
+.number{display:grid;grid-template-columns:minmax(0,1fr) 120px;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--hair)}
+.light-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(140px,260px) 52px;gap:12px;align-items:center;
+  padding:10px 0;border-bottom:1px solid var(--hair)}
+.light-row>label{font-size:14px;font-weight:400;letter-spacing:0;color:var(--ink);margin:0}
+.light-row>output{text-align:right;font-variant-numeric:tabular-nums;font-weight:500}
+.toggle-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--hair)}
+.fan-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.quick{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+button.auto{margin-top:16px}
+
+/* ---------- 舵机表盘 ---------- */
+.servo-dial{display:block;width:min(92vw,340px);height:auto;margin:16px auto;touch-action:none;user-select:none}
+.servo-dial .track{fill:none;stroke:var(--hair);stroke-width:12;stroke-linecap:round}
+.servo-dial .progress{fill:none;stroke:var(--ink);stroke-width:12;stroke-linecap:round}
+.servo-dial .thumb{fill:var(--ink);stroke:#fff;stroke-width:4}
+.servo-dial text{font:600 20px ui-sans-serif,system-ui,sans-serif;fill:var(--ink);text-anchor:middle}
+
+/* ---------- 表格与代码 ---------- */
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;font-size:12px;font-weight:500;letter-spacing:.02em;color:var(--muted);padding:8px 0;border-bottom:1px solid var(--hair)}
+td{padding:8px 0;border-bottom:1px solid var(--hair);font-variant-numeric:tabular-nums}
+pre,code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+pre{background:var(--hover);border-radius:4px;padding:12px 16px;font-size:12px;line-height:1.6;overflow:auto;margin:8px 0 0}
+
+/* ---------- 响应式：三档 ---------- */
+@media (max-width:1100px){
+  body{grid-template-columns:200px minmax(0,1fr);gap:32px;padding:24px}
+  .doc{padding:32px 32px 48px}
+  .grid-fields{grid-template-columns:1fr}
+}
+@media (max-width:900px){
+  body{grid-template-columns:1fr;gap:20px;padding:20px 16px 48px}
+  .sidebar{position:static;gap:8px}
+  .side-nav{flex-direction:row;flex-wrap:wrap}
+  .sidebar-foot{display:none}
+  .doc{padding:24px 20px 40px}
+}
+@media (max-width:640px){
+  h1{font-size:24px}
+  label.row,label.row.slider{grid-template-columns:1fr;gap:2px}
+  label.row>output{text-align:left}
+  .grid,.grid-fields,.network-details,.rtc-card .rtc-fields{grid-template-columns:1fr}
+  .light-row,.number{grid-template-columns:1fr}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style><aside class="sidebar"><div class="sidebar-brand">教室环境监测器</div><nav class="side-nav" aria-label="页面导航"><a class="block-row" href="/" aria-current="page"><span class="handle" aria-hidden="true"></span><span>监测首页</span></a><a class="block-row" href="/thresholds"><span class="handle" aria-hidden="true"></span><span>阈值修改</span></a><a class="block-row" href="/network"><span class="handle" aria-hidden="true"></span><span>网络连接</span></a><a class="block-row" href="/actuators"><span class="handle" aria-hidden="true"></span><span>执行器调试</span></a><a class="block-row" href="/system"><span class="handle" aria-hidden="true"></span><span>系统信息</span></a></nav><div class="sidebar-foot">ESP32-S3 · 教室环境监测</div></aside><main class="doc">
+
+    <h1>教室环境监测器</h1>
+    <p id="network" class="muted">加载中…</p>
+    <div class="network-details">
+      <div><span class="muted">最近数据上报</span><strong id="lastDataUpload">--</strong></div>
+      <div><span class="muted">最近心跳上报</span><strong id="lastHeartbeatUpload">--</strong></div>
+      <div><span class="muted">API 是否连通</span><strong id="apiConnectivity">--</strong></div>
+    </div>
+    <section class="card">
+      <h2>实时数据</h2>
+      <div class="grid">
+        <div>
+          光照 1
+          <div id="light" class="value">--</div>
+        </div>
+        <div>
+          光照 2
+          <div id="light2" class="value">--</div>
+        </div>
+        <div>
+          空气 AQI（估算）
+          <div id="air" class="value">--</div>
+          <div id="airDetail" class="muted">预热并建立基线中…</div>
+        </div>
+        <div>
+          温度
+          <div id="temperature" class="value">--</div>
+        </div>
+        <div>
+          湿度
+          <div id="humidity" class="value">--</div>
+        </div>
+        <div>
+          气压
+          <div id="pressure" class="value">--</div>
+        </div>
+        <div>
+          人体存在
+          <div id="presence" class="value">--</div>
+        </div>
+      </div>
+    </section>
+    <section class="card">
+      <h2>数据上报</h2>
+      <p class="muted">设备 ID：<span id="reportDeviceId">--</span></p>
+      <form id="reportingForm" onsubmit="saveReporting(event)">
+        <label
+           class="row"><span class="lbl">API Base URL</span><input
+            id="reportBaseUrl"
+            name="base_url"
+            type="url"
+            maxlength="240"
+            pattern="https?://.*"
+            placeholder="https://api.example.com/api"
+            required /></label
+        ><label
+           class="row"><span class="lbl">设备 Token（可选）</span><input
+            id="reportToken"
+            name="token"
+            type="password"
+            maxlength="512"
+            placeholder="已配置时留空可保留" /></label
+        ><label
+           class="row"><span class="lbl">数据上报间隔（秒）</span><input
+            id="reportInterval"
+            name="report_interval"
+            type="number"
+            min="1"
+            max="86400"
+            step="1"
+            required /></label
+        ><label
+           class="row"><span class="lbl">心跳间隔（秒，0=关闭）</span><input
+            id="heartbeatInterval"
+            name="heartbeat_interval"
+            type="number"
+            min="0"
+            max="86400"
+            step="1"
+            required /></label
+        ><button type="submit">保存上报配置</button>
+      </form>
+      <div class="grid">
+        <button type="button" onclick="manualReport()">立即上报当前数据</button
+        ><button type="button" onclick="clearReportLogs()">清空回调日志</button>
+      </div>
+      <p id="reportStatus" class="muted">读取配置中…</p>
+      <pre id="reportLogs" class="muted" style="white-space: pre-wrap; max-height: 260px; overflow: auto">
+暂无回调日志</pre
+      >
+    </section>
+    <script>
+      const unit = { light: "%", light2: "%", air: " AQI", temperature: " °C", humidity: "%", pressure: " hPa" };
+      const reportingForm = document.getElementById("reportingForm");
+      const dirtyReportFields = new Set();
+      let reportFormLoaded = false,
+        reportSaving = false;
+      let latestReportState = null,
+        latestReportReceivedAt = 0;
+      reportingForm.addEventListener("input", (e) => dirtyReportFields.add(e.target.id));
+      function setReportField(id, value, force) {
+        if (force || !dirtyReportFields.has(id)) document.getElementById(id).value = value;
+      }
+      function val(v, k) {
+        return v === null ? "--" : v + unit[k];
+      }
+      async function refresh() {
+        try {
+          let s = await (await fetch("/api/status", { cache: "no-store" })).json();
+          for (let k of Object.keys(unit)) document.getElementById(k).textContent = val(s[k], k);
+          document.getElementById("presence").textContent = s.presence ? "有人" : "无人";
+          document.getElementById("airDetail").textContent = s.airReady
+            ? "基线 ADC " + s.airBaseline + " · 当前 " + s.airRaw + " / GPIO " + s.airMv + " mV"
+            : "预热并建立基线中 · ADC " + s.airRaw + " / GPIO " + s.airMv + " mV";
+          document.getElementById("network").textContent = s.provisioning
+            ? "配网热点：" + s.apSsid + "（无密码）"
+            : s.connected
+              ? "设备 IP：" + s.ip
+              : "设备 IP：未连接";
+        } catch (e) {
+          document.getElementById("network").textContent = "读取设备状态失败";
+        }
+      }
+      function reportingStatus(r) {
+        if (!r.configured) return "尚未配置";
+        if (r.secure && !r.tlsTimeReady) return "已配置，正在同步 HTTPS 证书校验时间";
+        if (r.lastHttpCode >= 200 && r.lastHttpCode < 300) return "已配置，上次上报成功";
+        if (r.lastHttpCode > 0) return "已配置，上次上报 HTTP " + r.lastHttpCode;
+        if (r.lastHttpCode < 0) return "已配置，上次上报网络错误 " + r.lastHttpCode;
+        return "已配置，等待上报";
+      }
+      function relativeUpload(has, timestamp) {
+        if (!has || !latestReportState) return "无记录";
+        let base = ((latestReportState.uptimeMs - timestamp) >>> 0) / 1000,
+          seconds = Math.floor(base + (Date.now() - latestReportReceivedAt) / 1000);
+        if (seconds < 5) return "刚刚";
+        if (seconds < 60) return seconds + " 秒前";
+        if (seconds < 3600) return Math.floor(seconds / 60) + " 分钟前";
+        if (seconds < 86400) return Math.floor(seconds / 3600) + " 小时前";
+        return Math.floor(seconds / 86400) + " 天前";
+      }
+      function renderReportSummary() {
+        let r = latestReportState;
+        if (!r) return;
+        document.getElementById("lastDataUpload").textContent = relativeUpload(
+          r.hasDataUpload,
+          r.lastDataUploadMs,
+        );
+        document.getElementById("lastHeartbeatUpload").textContent = relativeUpload(
+          r.hasHeartbeatUpload,
+          r.lastHeartbeatUploadMs,
+        );
+        let api = "待检测";
+        if (!r.configured) api = "未配置";
+        else if (!r.wifiConnected) api = "不通（Wi-Fi 未连接）";
+        else if (r.apiConnectivity === "reachable") api = "连通";
+        else if (r.apiConnectivity === "unreachable") api = "不通";
+        document.getElementById("apiConnectivity").textContent = api;
+      }
+      async function reporting(force = false) {
+        let t = document.getElementById("reportStatus");
+        try {
+          let response = await fetch("/api/reporting", { cache: "no-store" });
+          if (!response.ok) throw new Error(response.status);
+          let r = await response.json();
+          latestReportState = r;
+          latestReportReceivedAt = Date.now();
+          renderReportSummary();
+          document.getElementById("reportDeviceId").textContent = r.deviceId;
+          if (!reportFormLoaded || force) {
+            setReportField("reportBaseUrl", r.baseUrl, force);
+            setReportField("reportInterval", r.reportIntervalSec, force);
+            setReportField("heartbeatInterval", r.heartbeatIntervalSec, force);
+            reportFormLoaded = true;
+            if (force) dirtyReportFields.clear();
+          }
+          if (!reportSaving) t.textContent = reportingStatus(r);
+        } catch (e) {
+          if (!reportSaving) t.textContent = "读取上报配置失败";
+        }
+      }
+      async function saveReporting(e) {
+        e.preventDefault();
+        let t = document.getElementById("reportStatus");
+        reportSaving = true;
+        try {
+          t.textContent = "正在保存…";
+          let r = await fetch("/api/reporting", {
+            method: "POST",
+            body: new URLSearchParams(new FormData(e.target)),
+          });
+          let j = await r.json();
+          if (!r.ok || !j.ok) throw new Error(j.error || r.status);
+          document.getElementById("reportToken").value = "";
+          await reporting(true);
+          t.textContent = "保存成功，联网后将自动上报";
+        } catch (e) {
+          t.textContent = "保存失败：" + e.message;
+        } finally {
+          reportSaving = false;
+        }
+      }
+      async function manualReport() {
+        let t = document.getElementById("reportStatus");
+        try {
+          t.textContent = "正在上报当前数据…";
+          let r = await fetch("/api/reporting/send", { method: "POST" }),
+            j = await r.json();
+          t.textContent = r.ok && j.ok ? "手动上报已排队" : "手动上报失败：" + (j.error || r.status);
+        } catch (e) {
+          t.textContent = "手动上报请求失败";
+        }
+      }
+      async function reportingLogs() {
+        try {
+          let r = await (await fetch("/api/reporting/logs", { cache: "no-store" })).json(),
+            p = document.getElementById("reportLogs");
+          if (!r.length) {
+            p.textContent = "暂无回调日志";
+            return;
+          }
+          p.textContent = r
+            .slice()
+            .reverse()
+            .map(
+              (x) =>
+                "启动后 " +
+                Math.floor(x.timeMs / 1000) +
+                "s [" +
+                x.kind +
+                "] HTTP " +
+                x.code +
+                " bytes=" +
+                x.requestBytes +
+                "\n" +
+                x.response,
+            )
+            .join("\n\n");
+        } catch (e) {}
+      }
+      async function clearReportLogs() {
+        await fetch("/api/reporting/logs/clear", { method: "POST" });
+        reportingLogs();
+      }
+      refresh();
+      reporting();
+      reportingLogs();
+      setInterval(refresh, 2000);
+      setInterval(renderReportSummary, 1000);
+      setInterval(reporting, 10000);
+      setInterval(reportingLogs, 3000);
+    </script>
+  
+<section class="card rtc-card">
+  <h2>时间与 NTP</h2>
+  <div class="rtc-readout">
+    <span class="muted">RTC 读取时间（上海 UTC+8）</span><strong id="rtcNow">--</strong>
+  </div>
+  <p id="rtcState" class="muted">读取中…</p>
+  <form id="rtcForm">
+    <label class="row"><span class="lbl">NTP 服务器</span><input id="rtcNtp" name="ntp_server" maxlength="128" required /></label>
+    <div class="rtc-fields">
+      <label class="row"><span class="lbl">手动日期</span><input id="rtcDate" name="date" type="date" required /></label
+      ><label class="row"><span class="lbl">手动时间</span><input id="rtcTime" name="time" type="time" step="1" required /></label>
+    </div>
+    <div class="grid">
+      <button id="rtcManual" type="submit">保存并手动校时</button
+      ><button id="rtcSync" type="button">立即 NTP 校时</button>
+    </div>
+  </form>
+</section>
+
+<script>
+  const rtc$ = (id) => document.getElementById(id);
+  function rtcFill(v) {
+    if (!v) return;
+    let x = v.replace("Z", "");
+    rtc$("rtcDate").value = x.slice(0, 10);
+    rtc$("rtcTime").value = x.slice(11, 19);
+  }
+  async function rtcRefresh() {
+    try {
+      let s = await (await fetch("/api/time", { cache: "no-store" })).json();
+      rtc$("rtcNow").textContent = s.now || "无效";
+      rtc$("rtcState").textContent = s.ntpPending
+        ? "正在等待 NTP 服务器响应…"
+        : s.valid
+          ? "RTC 正常"
+          : "RTC 未读取到，请检查 0x51 接线和供电";
+      if (!rtc$("rtcNtp").value) rtc$("rtcNtp").value = s.ntpServer || "pool.ntp.org";
+      if (document.activeElement !== rtc$("rtcDate") && document.activeElement !== rtc$("rtcTime"))
+        rtcFill(s.now);
+    } catch (e) {
+      rtc$("rtcState").textContent = "读取 RTC 失败";
+    }
+  }
+  async function rtcPost(data, button) {
+    button.disabled = true;
+    try {
+      let r = await fetch("/api/time", {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams(data),
+        }),
+        j = await r.json();
+      rtc$("rtcState").textContent = j.message || "已处理";
+      if (!r.ok || !j.ok) throw new Error(j.message || "请求失败");
+      await rtcRefresh();
+    } catch (e) {
+      rtc$("rtcState").textContent = e.message || "请求失败";
+    } finally {
+      button.disabled = false;
+    }
+  }
+  rtc$("rtcForm").onsubmit = (e) => {
+    e.preventDefault();
+    rtcPost(Object.fromEntries(new FormData(e.target)), rtc$("rtcManual"));
+  };
+  rtc$("rtcSync").onclick = () => rtcPost({ sync: "1", ntp_server: rtc$("rtcNtp").value }, rtc$("rtcSync"));
+  rtcRefresh();
+  setInterval(rtcRefresh, 2000);
+</script>
+
+
+
+
+<script>
+  (function () {
+    const status = () => document.getElementById("reportStatus"),
+      logs = () => document.getElementById("reportLogs");
+    window.clearReportLogs = async function () {
+      try {
+        status().textContent = "正在清空回调日志…";
+        let r = await fetch("/api/reporting/logs/clear", {
+            method: "POST",
+            cache: "no-store",
+            headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          }),
+          j = await r.json();
+        if (!r.ok || !j.ok) throw new Error(j.error || r.status);
+        logs().textContent = "暂无回调日志";
+        status().textContent = "回调日志已清空";
+      } catch (e) {
+        status().textContent = "清空日志失败：" + e.message;
+      }
+    };
+    window.saveReporting = async function (e) {
+      e.preventDefault();
+      try {
+        status().textContent = "正在保存…";
+        let r = await fetch("/api/reporting", {
+            method: "POST",
+            cache: "no-store",
+            headers: { "Content-Type": "application/x-www-form-urlencoded" },
+            body: new URLSearchParams(new FormData(e.target)),
+          }),
+          j = await r.json();
+        if (!r.ok || !j.ok) throw new Error(j.error || r.status);
+        document.getElementById("reportToken").value = "";
+        status().textContent = "保存成功，正在上报";
+        setTimeout(() => window.reporting(true), 1100);
+      } catch (e) {
+        status().textContent = "保存失败：" + e.message;
+      }
+    };
+  })();
+</script>
+</main></body>
+</html>

@@ -1,3 +1,35 @@
 {
-    "mimo-copilot.baseUrl": "https://token-plan-cn.xiaomimimo.com/v1"
+  // 本文件对应本机 EIM 安装的 ESP-IDF v6.0.2。
+  // 换机器/换 IDF 版本时，只需改 idf.eimIdfJsonPath 与 idf.currentSetup 两行；
+  // 也可以走命令面板 "ESP-IDF: Configure ESP-IDF Extension" 让它自动写入。
+  //
+  // 扩展 2.3 不再有 idf.espIdfPath / idf.toolsPath / customExtraPaths，
+  // IDF 与工具链路径只从 eim_idf.json + 当前选中的 setup 推导；
+  // idf.currentSetup 为空时，扩展拿不到环境，就会报
+  // "cmake executable not found (IdfToolNotFound)" / "esptool.py is missing"。
+  "idf.eimIdfJsonPath": "/home/rukaax/.espressif/tools/eim_idf.json",
+  "idf.currentSetup": "/home/rukaax/.espressif/v6.0.2/esp-idf",
+
+  "idf.buildPath": "${workspaceFolder}/build",
+  "idf.sdkconfigFilePath": "${workspaceFolder}/sdkconfig",
+
+  "idf.flashType": "UART",
+  "idf.monitorBaudRate": "115200",
+  "idf.partitionToUse": "all",
+
+  // 与 idf.py 生成的编译数据库对齐，便于跳转与补全。
+  "C_Cpp.default.compileCommands": "${workspaceFolder}/build/compile_commands.json",
+  "idf.openOcdConfigs": [
+    "board/esp32s3-builtin.cfg"
+  ],
+  "idf.customExtraVars": {
+    "IDF_TARGET": "esp32s3"
+  },
+  "clangd.path": "/home/rukaax/.espressif/tools/esp-clang/esp-20.1.1_20250829/esp-clang/bin/clangd",
+  "clangd.arguments": [
+    "--background-index",
+    "--query-driver=**",
+    "--compile-commands-dir=/home/rukaax/CLionProjects/Classroom-ESP32/build"
+  ],
+  "idf.port": "/dev/ttyACM0"
 }

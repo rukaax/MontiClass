@@ -1,0 +1,483 @@
+
+<!doctype html>
+<html lang="zh-CN">
+  <meta name="viewport" content="width=device-width,initial-scale=1" /><title>手动控制</title
+  >
+  <body><style>
+:root{
+  --ink:#37352f; --paper:#f7f6f3; --white:#ffffff; --hover:#efedea; --hair:#e9e7e4;
+  --link:#2eaadc; --red:#eb5757; --muted:rgba(55,53,47,.6);
+  --sidebar-w:240px;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{
+  margin:0 auto; max-width:1280px; padding:32px;
+  background:var(--paper); color:var(--ink);
+  font:400 14px/1.6 ui-sans-serif,system-ui,-apple-system,"Segoe UI","PingFang SC",sans-serif;
+  display:grid; grid-template-columns:var(--sidebar-w) minmax(0,1fr); gap:40px; align-items:start;
+  -webkit-font-smoothing:antialiased;
+}
+a{color:var(--link);text-decoration:none}
+a:hover{text-decoration:underline}
+h1{font-size:32px;line-height:1.2;font-weight:600;letter-spacing:-.01em;margin:0 0 8px}
+h2{font-size:20px;line-height:1.4;font-weight:500;margin:0 0 12px}
+h3{font-size:16px;line-height:1.4;font-weight:600;margin:24px 0 8px}
+p{margin:0 0 8px}
+.muted{color:var(--muted);font-size:12px;line-height:1.4}
+.status{margin-top:8px}
+.status.error{color:var(--red)}
+
+/* ---------- 侧边栏 ---------- */
+.sidebar{position:sticky;top:32px;display:flex;flex-direction:column;gap:16px;min-width:0}
+.sidebar-brand{font-size:13px;font-weight:600;letter-spacing:.02em;color:var(--muted);padding:4px 8px}
+.side-nav{display:flex;flex-direction:column;gap:2px}
+.block-row{display:flex;align-items:center;gap:8px;padding:4px 8px;border-radius:4px;
+  color:var(--ink);font-size:14px;line-height:1.6;text-decoration:none;transition:background-color 150ms}
+.block-row:hover{background:var(--hover);text-decoration:none}
+.block-row:focus-visible{background:var(--hover);outline:1px solid var(--hair)}
+.block-row[aria-current="page"]{font-weight:600}
+.handle{position:relative;flex:0 0 16px;width:16px;height:16px;opacity:0;transition:opacity 150ms}
+.handle::before{content:"";position:absolute;left:4px;top:4px;width:2px;height:2px;background:var(--muted);
+  box-shadow:4px 0 var(--muted),0 4px var(--muted),4px 4px var(--muted),0 8px var(--muted),4px 8px var(--muted)}
+.block-row:hover .handle,.block-row:focus-visible .handle{opacity:1}
+.sidebar-foot{padding:0 8px;color:var(--muted);font-size:12px}
+
+/* ---------- 正文白纸页 ---------- */
+.doc{min-width:0;background:var(--white);border:1px solid var(--hair);border-radius:4px;
+  padding:40px 48px 56px}
+
+/* ---------- 区块：平铺 + 1px 分隔 ---------- */
+.card{border:0;border-top:1px solid var(--hair);border-radius:0;background:none;padding:24px 0 0;margin:0}
+.doc>.card:first-of-type{border-top:0;padding-top:0}
+.card+.card{margin-top:24px}
+#network{margin:0 0 8px}
+
+/* ---------- 数据行 ---------- */
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:0 24px}
+.grid>div{padding:10px 0;border-bottom:1px solid var(--hair);min-width:0}
+/* 阈值页：滑块行两列排布 */
+.grid-fields{grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:0 32px}
+.grid-fields label.row.slider{grid-template-columns:minmax(0,1fr) 52px;row-gap:4px;align-items:center}
+.grid-fields label.row.slider>.lbl{grid-column:1/-1}
+.grid-fields label.row.slider>input{grid-column:1;grid-row:2}
+.grid-fields label.row.slider>output{grid-column:2;grid-row:2}
+.value{font-size:24px;line-height:1.3;font-weight:600;letter-spacing:-.01em;font-variant-numeric:tabular-nums;margin-top:2px}
+.network-details{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:0 24px;margin:0 0 8px}
+.network-details>div{padding:10px 0;border-bottom:1px solid var(--hair);min-width:0}
+.network-details strong{display:block;margin-top:2px;font-weight:500;font-variant-numeric:tabular-nums}
+
+/* ---------- 表单：标签在左、控件限宽、行间 hairline ---------- */
+form{display:flex;flex-direction:column}
+form>button{align-self:flex-end;margin-top:16px}
+label.row{
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(0,260px);
+  gap:4px 16px;align-items:center;
+  padding:10px 0;margin:0;border-bottom:1px solid var(--hair);
+  font-size:14px;font-weight:400;letter-spacing:0;color:var(--ink);
+}
+label.row>.lbl{min-width:0;line-height:1.6}
+label.row.slider{grid-template-columns:minmax(0,1fr) minmax(160px,320px) 52px}
+label.row.slider>output{text-align:right;font-variant-numeric:tabular-nums;font-weight:500}
+input,select,textarea{
+  width:100%;margin:0;padding:4px 2px;border:0;border-bottom:1px solid var(--hair);
+  border-radius:0;background:transparent;color:var(--ink);font:400 14px/1.6 inherit;
+  transition:border-color 150ms;
+}
+input:focus,select:focus,textarea:focus{outline:none;border-bottom-color:var(--ink)}
+input[type=range]{border:0;padding:0;accent-color:var(--ink)}
+textarea{min-height:72px}
+.actions{display:flex;justify-content:flex-end;gap:8px;margin-top:24px}
+
+/* ---------- 按钮：ghost；主行动蓝底 ---------- */
+button{font:500 13px/1.4 inherit;color:var(--ink);background:var(--white);border:1px solid var(--hair);
+  border-radius:4px;padding:4px 8px;cursor:pointer;transition:background-color 150ms,color 150ms,border-color 150ms}
+button:hover{background:var(--hover)}
+button:active{background:#e3e1db}
+button:disabled{opacity:.5;cursor:not-allowed}
+button.auto,form button,.actions button{background:var(--link);color:#fff;border-color:var(--link)}
+button.auto:hover,form button:hover,.actions button:hover{background:#1f93c0;border-color:#1f93c0}
+button.danger{color:var(--red);border-color:var(--hair)}
+
+/* ---------- Callout ---------- */
+.readout,.rtc-card .rtc-readout,.item{background:var(--hover);border:0;border-radius:4px;padding:12px 16px;margin:12px 0}
+.grid>.item{padding:12px 16px;border-bottom:0;border-radius:4px;margin:0 0 8px;font-size:12px;line-height:1.4;color:var(--muted)}
+.grid>.item strong{color:var(--ink);font-size:16px}
+.readout strong,.item strong{display:block;margin-top:4px;font-size:16px;font-weight:600;
+  font-variant-numeric:tabular-nums;word-break:break-word}
+.rtc-card .rtc-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:0 24px}
+.rtc-card .rtc-fields label.row{grid-template-columns:1fr;align-items:start;border-bottom:0;padding:0 0 8px}
+.rtc-card .rtc-fields input{border-bottom:1px solid var(--hair)}
+
+/* ---------- 行内小控件 ---------- */
+.number{display:grid;grid-template-columns:minmax(0,1fr) 120px;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--hair)}
+.light-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(140px,260px) 52px;gap:12px;align-items:center;
+  padding:10px 0;border-bottom:1px solid var(--hair)}
+.light-row>label{font-size:14px;font-weight:400;letter-spacing:0;color:var(--ink);margin:0}
+.light-row>output{text-align:right;font-variant-numeric:tabular-nums;font-weight:500}
+.toggle-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--hair)}
+.fan-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.quick{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+button.auto{margin-top:16px}
+
+/* ---------- 舵机表盘 ---------- */
+.servo-dial{display:block;width:min(92vw,340px);height:auto;margin:16px auto;touch-action:none;user-select:none}
+.servo-dial .track{fill:none;stroke:var(--hair);stroke-width:12;stroke-linecap:round}
+.servo-dial .progress{fill:none;stroke:var(--ink);stroke-width:12;stroke-linecap:round}
+.servo-dial .thumb{fill:var(--ink);stroke:#fff;stroke-width:4}
+.servo-dial text{font:600 20px ui-sans-serif,system-ui,sans-serif;fill:var(--ink);text-anchor:middle}
+
+/* ---------- 表格与代码 ---------- */
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;font-size:12px;font-weight:500;letter-spacing:.02em;color:var(--muted);padding:8px 0;border-bottom:1px solid var(--hair)}
+td{padding:8px 0;border-bottom:1px solid var(--hair);font-variant-numeric:tabular-nums}
+pre,code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+pre{background:var(--hover);border-radius:4px;padding:12px 16px;font-size:12px;line-height:1.6;overflow:auto;margin:8px 0 0}
+
+/* ---------- 响应式：三档 ---------- */
+@media (max-width:1100px){
+  body{grid-template-columns:200px minmax(0,1fr);gap:32px;padding:24px}
+  .doc{padding:32px 32px 48px}
+  .grid-fields{grid-template-columns:1fr}
+}
+@media (max-width:900px){
+  body{grid-template-columns:1fr;gap:20px;padding:20px 16px 48px}
+  .sidebar{position:static;gap:8px}
+  .side-nav{flex-direction:row;flex-wrap:wrap}
+  .sidebar-foot{display:none}
+  .doc{padding:24px 20px 40px}
+}
+@media (max-width:640px){
+  h1{font-size:24px}
+  label.row,label.row.slider{grid-template-columns:1fr;gap:2px}
+  label.row>output{text-align:left}
+  .grid,.grid-fields,.network-details,.rtc-card .rtc-fields{grid-template-columns:1fr}
+  .light-row,.number{grid-template-columns:1fr}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style><aside class="sidebar"><div class="sidebar-brand">教室环境监测器</div><nav class="side-nav" aria-label="页面导航"><a class="block-row" href="/"><span class="handle" aria-hidden="true"></span><span>监测首页</span></a><a class="block-row" href="/thresholds"><span class="handle" aria-hidden="true"></span><span>阈值修改</span></a><a class="block-row" href="/network"><span class="handle" aria-hidden="true"></span><span>网络连接</span></a><a class="block-row" href="/actuators" aria-current="page"><span class="handle" aria-hidden="true"></span><span>执行器调试</span></a><a class="block-row" href="/system"><span class="handle" aria-hidden="true"></span><span>系统信息</span></a></nav><div class="sidebar-foot">ESP32-S3 · 教室环境监测</div></aside><main class="doc">
+
+
+
+
+    <section class="card">
+      <h1>舵机</h1>
+      <p class="muted">SG90 位置舵机 GPIO21，半圆拖动对应 0°-180°，右端为 0°，向左递增。</p>
+      <div class="readout">
+        <span class="muted">舵机角度 / 模式</span><strong id="servoCurrent">--</strong>
+      </div>
+      <svg id="servoDial" class="servo-dial" viewBox="0 0 200 120" aria-label="舵机半圆调试环">
+        <path class="track" d="M20 100 C20 0 180 0 180 100" pathLength="1"></path>
+        <path id="servoProgress" class="progress" d="M180 100 C180 0 20 0 20 100" pathLength="1"></path>
+        <circle id="servoThumb" class="thumb" cx="180" cy="100" r="9"></circle>
+        <text id="servoAngle" x="100" y="92">0°</text>
+      </svg>
+      <div class="number">
+        <span class="muted">精确角度</span
+        ><input id="servoNumber" type="number" min="0" max="180" step="1" value="0" />
+      </div>
+      <div class="quick">
+        <button type="button" data-angle="0">0°</button><button type="button" data-angle="90">90°</button
+        ><button type="button" data-angle="180">180°</button>
+      </div>
+      <button id="autoServo" class="auto" type="button">恢复自动控制</button>
+      <p id="servoStatus" class="muted status"></p>
+    </section>
+    <section class="card">
+      <h2>AVC DBTA0420B2U 4 线风扇</h2>
+      <p class="muted">PWM=GPIO42（25 kHz），TACH=GPIO41。任意一项环境超阈值时自动启动，转速由反馈实时显示。</p>
+      <div class="readout"><span class="muted">实测转速</span><strong id="fanCurrent">--</strong
+      ><span id="fanMeta" class="muted">--</span></div>
+      <label class="row slider"><span class="lbl">速度 <span id="fanSpeedValue">0%</span></span
+        ><input id="fanSpeed" type="range" min="0" max="100" step="1" value="0" /></label>
+      <div class="fan-actions">
+        <button id="fanStop" type="button">停止</button><button id="fanStart" type="button">启动</button>
+      </div>
+      <button id="autoFan" class="auto" type="button">恢复自动控制</button>
+      <p id="fanStatus" class="muted status"></p>
+      <p id="fanDiag" class="muted status"></p>
+    </section>
+    <section class="card">
+      <h2>LED 灯光</h2>
+      <div class="readout"><span class="muted">控制模式</span><strong id="lightingCurrent">--</strong></div>
+      <div class="light-row">
+        <label for="led1Brightness">LED 1 · GPIO11</label>
+        <input id="led1Brightness" type="range" min="0" max="100" step="1" value="0" />
+        <output id="led1Value" for="led1Brightness">0%</output>
+      </div>
+      <div class="light-row">
+        <label for="led2Brightness">LED 2 · GPIO12</label>
+        <input id="led2Brightness" type="range" min="0" max="100" step="1" value="0" />
+        <output id="led2Value" for="led2Brightness">0%</output>
+      </div>
+      <div class="light-row">
+        <label for="led3Brightness">LED 3 · GPIO13</label>
+        <input id="led3Brightness" type="range" min="0" max="100" step="1" value="0" />
+        <output id="led3Value" for="led3Brightness">0%</output>
+      </div>
+      <button id="autoLighting" class="auto" type="button">恢复自动调光</button>
+      <p id="lightingStatus" class="muted status"></p>
+    </section>
+    <section class="card">
+      <h2>蜂鸣器</h2>
+      <div class="readout"><span class="muted">当前状态</span><strong id="buzzerCurrent">--</strong></div>
+      <label class="toggle-row" for="buzzerEnabled">
+        <span>启用告警声音</span><input id="buzzerEnabled" type="checkbox" />
+      </label>
+      <p id="buzzerStatus" class="muted status"></p>
+    </section>
+    <script>
+      const $ = (id) => document.getElementById(id),
+        svg = $("servoDial"),
+        progress = $("servoProgress"),
+        thumb = $("servoThumb"),
+        servoNumber = $("servoNumber"),
+        fanSpeed = $("fanSpeed"),
+        lightSliders = [$("led1Brightness"), $("led2Brightness"), $("led3Brightness")],
+        buzzerToggle = $("buzzerEnabled"),
+        pathLength = progress.getTotalLength();
+      let pendingServo = null,
+        pendingFan = null,
+        pendingLighting = null,
+        pendingBuzzer = null,
+        pendingAuto = null,
+        refreshWanted = false,
+        forceLightingRefresh = false,
+        busy = false,
+        failures = 0,
+        fanDirection = 1,
+        fanRunning = false,
+        lastNonZeroSpeed = 100;
+      function servoDraw(angle) {
+        angle = Math.max(0, Math.min(180, Math.round(Number(angle) || 0)));
+        const ratio = angle / 180,
+          point = progress.getPointAtLength(pathLength * ratio);
+        progress.style.strokeDasharray = ratio + " 1";
+        thumb.setAttribute("cx", point.x.toFixed(2));
+        thumb.setAttribute("cy", point.y.toFixed(2));
+        $("servoAngle").textContent = angle + "°";
+        if (document.activeElement !== servoNumber) servoNumber.value = angle;
+      }
+      function kick() {
+        worker();
+      }
+      async function worker() {
+        if (busy) return;
+        busy = true;
+        try {
+          while (pendingAuto !== null || pendingServo !== null || pendingFan !== null || pendingLighting !== null || pendingBuzzer !== null || refreshWanted) {
+            if (pendingAuto !== null) {
+              const command = pendingAuto;
+              pendingAuto = null;
+              await post({ mode: command.mode }, command.statusId, "");
+              refreshWanted = true;
+              continue;
+            }
+            if (pendingServo !== null) {
+              const angle = pendingServo;
+              pendingServo = null;
+              await post({ servo_angle: String(angle) }, "servoStatus", "舵机已到 " + angle + "°");
+              refreshWanted = true;
+              continue;
+            }
+            if (pendingFan !== null) {
+              const command = pendingFan;
+              pendingFan = null;
+              await post(
+                { fan_direction: String(command.direction), fan_speed: String(command.speed) },
+                "fanStatus",
+                "",
+              );
+              refreshWanted = true;
+              continue;
+            }
+            if (pendingLighting !== null) {
+              const brightness = pendingLighting;
+              pendingLighting = null;
+              await post(
+                {
+                  led1_brightness: String(brightness[0]),
+                  led2_brightness: String(brightness[1]),
+                  led3_brightness: String(brightness[2]),
+                },
+                "lightingStatus",
+                "",
+              );
+              // POST 完成后设备状态是权威值，即使滑块仍保持焦点也要同步，
+              // 避免界面显示值与实际 PWM 脱节。
+              forceLightingRefresh = true;
+              refreshWanted = true;
+              continue;
+            }
+            if (pendingBuzzer !== null) {
+              const enabled = pendingBuzzer;
+              pendingBuzzer = null;
+              await post(
+                { buzzer_enabled: enabled ? "1" : "0" },
+                "buzzerStatus",
+                enabled ? "蜂鸣器已启用" : "蜂鸣器已停用",
+              );
+              refreshWanted = true;
+              continue;
+            }
+            refreshWanted = false;
+            await refresh();
+          }
+        } finally {
+          busy = false;
+        }
+      }
+      async function post(params, statusId, okText) {
+        try {
+          const r = await fetch("/api/actuator", {
+              method: "POST",
+              headers: { "Content-Type": "application/x-www-form-urlencoded" },
+              body: new URLSearchParams(params),
+            }),
+            j = await r.json();
+          if (!r.ok || !j.ok) throw new Error(j.message || "HTTP " + r.status);
+          $(statusId).textContent = okText || j.message || "已处理";
+        } catch (e) {
+          $(statusId).textContent = e.message || "控制失败";
+        }
+      }
+      async function refresh() {
+        try {
+          const r = await fetch("/api/actuator", { cache: "no-store" });
+          if (!r.ok) throw new Error("HTTP " + r.status);
+          const s = await r.json();
+          failures = 0;
+          $("servoCurrent").textContent = s.ready
+            ? s.angle + "° · " + (s.manual ? "手动" : "自动")
+            : "PWM 未就绪";
+          if (s.ready && !s.manual && pendingServo === null) servoDraw(s.angle);
+          fanRunning = !!s.fanRunning;
+          if (s.fanSpeed > 0) lastNonZeroSpeed = s.fanSpeed;
+          const diag = $("fanDiag");
+          if (s.fanReady && s.fanSpeed > 0 && s.fanRpm === 0) {
+            diag.textContent =
+              "TACH 无边沿（累计 " + (s.fanTach || 0) + "）：检查 FG 线是否接到 GPIO41、是否需要 4.7k 上拉到 3.3V";
+          } else if (s.fanReady && s.fanRpm > 0) {
+            diag.textContent = "TACH 累计边沿 " + s.fanTach + "，占空比 " + s.fanDuty + "/800";
+          } else {
+            diag.textContent = "";
+          }
+          if (s.fanReady) {
+            $("fanCurrent").textContent = s.fanSpeed > 0 ? (s.fanRpm || 0) + " RPM" : "已停止";
+            $("fanMeta").textContent =
+              (s.fanManual ? "手动" : "自动") + " · 占空比 " + s.fanSpeed + "%";
+          } else {
+            $("fanCurrent").textContent = "--";
+            $("fanMeta").textContent = "PWM 未就绪";
+          }
+          $("fanSpeedValue").textContent = fanSpeed.value + "%";
+          if (document.activeElement !== fanSpeed && pendingFan === null) fanSpeed.value = s.fanSpeed;
+          $("lightingCurrent").textContent = s.lightingReady
+            ? s.lightingManual
+              ? "手动"
+              : "自动"
+            : "PWM 未就绪";
+          const brightness = [s.led1Brightness, s.led2Brightness, s.led3Brightness];
+          const syncLighting = forceLightingRefresh ||
+                               (pendingLighting === null &&
+                                (!s.lightingManual ||
+                                 !lightSliders.some((slider) => document.activeElement === slider)));
+          lightSliders.forEach((slider, index) => {
+            if (syncLighting) slider.value = brightness[index];
+            $("led" + (index + 1) + "Value").textContent = slider.value + "%";
+          });
+          forceLightingRefresh = false;
+          $("buzzerCurrent").textContent = s.buzzerEnabled ? "已启用" : "已停用";
+          if (document.activeElement !== buzzerToggle && pendingBuzzer === null) {
+            buzzerToggle.checked = !!s.buzzerEnabled;
+          }
+        } catch (e) {
+          if (++failures >= 3) {
+            $("servoStatus").textContent = "读取状态失败，正在重试";
+            $("fanStatus").textContent = "读取状态失败，正在重试";
+            $("lightingStatus").textContent = "读取状态失败，正在重试";
+            $("buzzerStatus").textContent = "读取状态失败，正在重试";
+          }
+        }
+      }
+      function queueServo(angle) {
+        servoDraw(angle);
+        if (pendingAuto !== null && pendingAuto.mode === "servo_auto") pendingAuto = null;
+        pendingServo = Math.max(0, Math.min(180, Math.round(Number(angle) || 0)));
+        kick();
+      }
+      function queueFan(direction) {
+        if (pendingAuto !== null && pendingAuto.mode === "fan_auto") pendingAuto = null;
+        pendingFan = { direction: direction, speed: direction === 0 ? 0 : Number(fanSpeed.value) };
+        kick();
+      }
+      function queueLighting() {
+        if (pendingAuto !== null && pendingAuto.mode === "lighting_auto") pendingAuto = null;
+        pendingLighting = lightSliders.map((slider, index) => {
+          const value = Math.max(0, Math.min(100, Math.round(Number(slider.value) || 0)));
+          $("led" + (index + 1) + "Value").textContent = value + "%";
+          return value;
+        });
+        kick();
+      }
+      function servoDrag(e) {
+        const r = svg.getBoundingClientRect(),
+          x = ((e.clientX - r.left) / r.width) * 200,
+          y = ((e.clientY - r.top) / r.height) * 120,
+          dx = x - 100,
+          dy = 100 - y;
+        // 角度从右端起算：右端 0°，顶点 90°，左端 180°。
+        // 指针滑到中心线以下时 atan2 会绕回负角，直接 clamp 会把端点误判成 0°，
+        // 所以这里按左右就近吸附，拖出弧线也不会突然跳值。
+        const angle = dy <= 0 ? (x >= 100 ? 0 : 180) : Math.round((Math.atan2(dy, dx) * 180) / Math.PI);
+        queueServo(Math.max(0, Math.min(180, angle)));
+      }
+      svg.onpointerdown = (e) => {
+        svg.setPointerCapture(e.pointerId);
+        servoDrag(e);
+      };
+      svg.onpointermove = (e) => {
+        if (svg.hasPointerCapture(e.pointerId)) servoDrag(e);
+      };
+      svg.onpointerup = (e) => svg.releasePointerCapture(e.pointerId);
+      servoNumber.onchange = () => queueServo(servoNumber.value);
+      document
+        .querySelectorAll("[data-angle]")
+        .forEach((b) => (b.onclick = () => queueServo(b.dataset.angle)));
+      $("fanStart").onclick = () => {
+        if (Number(fanSpeed.value) === 0) fanSpeed.value = lastNonZeroSpeed;
+        fanDirection = 1;
+        queueFan(1);
+      };
+      $("fanStop").onclick = () => queueFan(0);
+      fanSpeed.oninput = () => queueFan(Number(fanSpeed.value) === 0 ? 0 : 1);
+      $("autoServo").onclick = () => {
+        pendingServo = null;
+        pendingAuto = { mode: "servo_auto", statusId: "servoStatus" };
+        kick();
+      };
+      $("autoFan").onclick = () => {
+        pendingFan = null;
+        pendingAuto = { mode: "fan_auto", statusId: "fanStatus" };
+        kick();
+      };
+      lightSliders.forEach((slider) => (slider.oninput = queueLighting));
+      $("autoLighting").onclick = () => {
+        pendingLighting = null;
+        pendingAuto = { mode: "lighting_auto", statusId: "lightingStatus" };
+        kick();
+      };
+      buzzerToggle.onchange = () => {
+        pendingBuzzer = buzzerToggle.checked;
+        kick();
+      };
+      servoDraw(0);
+      setInterval(() => {
+        refreshWanted = true;
+        kick();
+      }, 1000);
+      refreshWanted = true;
+      kick();
+    </script>
+  </main></body>
+</html>

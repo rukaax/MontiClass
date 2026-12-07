@@ -1,0 +1,35 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "ESP-IDF: Attach (OpenOCD + GDB)",
+      "type": "gdbtarget",
+      "request": "attach",
+      "program": "${workspaceFolder}/build/monticlass.elf",
+      "cwd": "${workspaceFolder}",
+      "runOpenOCD": true,
+      "buildFlashMonitor": false,
+      "target": {
+        "connectCommands": [
+          "set remotetimeout 20",
+          "target remote localhost:3333"
+        ]
+      }
+    },
+    {
+      "name": "ESP-IDF: Build, Flash then Attach",
+      "type": "gdbtarget",
+      "request": "attach",
+      "program": "${workspaceFolder}/build/monticlass.elf",
+      "cwd": "${workspaceFolder}",
+      "runOpenOCD": true,
+      "buildFlashMonitor": true,
+      "target": {
+        "connectCommands": [
+          "set remotetimeout 20",
+          "target remote localhost:3333"
+        ]
+      }
+    }
+  ]
+}

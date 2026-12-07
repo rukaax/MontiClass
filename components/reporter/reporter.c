@@ -23,7 +23,7 @@
 
 static const char *kTag = "MQTT";
 
-#define MAX_HOST_LENGTH 64
+#define MAX_HOST_LENGTH MQTT_MAX_HOST_LENGTH
 #define MAX_PASSWORD_LENGTH 64
 #define MIN_REPORT_INTERVAL_S 1U
 #define MAX_REPORT_INTERVAL_S 3600U
@@ -42,11 +42,11 @@ static char s_password[MAX_PASSWORD_LENGTH + 1];
 static uint16_t s_port = MQTT_DEFAULT_PORT;
 static uint32_t s_interval_s = MQTT_DEFAULT_REPORT_SECONDS;
 
-static char s_topic_report[64];
-static char s_topic_actuator[64];
-static char s_topic_online[64];
-static char s_topic_cmd[64];
-static char s_topic_ack[64];
+static char s_topic_report[MQTT_MAX_TOPIC_LENGTH];
+static char s_topic_actuator[MQTT_MAX_TOPIC_LENGTH];
+static char s_topic_online[MQTT_MAX_TOPIC_LENGTH];
+static char s_topic_cmd[MQTT_MAX_TOPIC_LENGTH];
+static char s_topic_ack[MQTT_MAX_TOPIC_LENGTH];
 
 static esp_mqtt_client_handle_t s_client = NULL;
 static bool s_started = false;

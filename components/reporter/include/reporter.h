@@ -26,20 +26,22 @@ extern "C" {
 #define MQTT_TOPIC_PREFIX "mc"
 #define MQTT_DEFAULT_PORT 1883
 #define MQTT_DEFAULT_REPORT_SECONDS 10
+#define MQTT_MAX_HOST_LENGTH 64
+#define MQTT_MAX_TOPIC_LENGTH 64
 
 typedef struct {
     bool configured;        // 已填 broker 地址
     bool online;            // MQTT 已连接
     bool link_up;           // Wi-Fi 已连接
-    char broker[64];
+    char broker[MQTT_MAX_HOST_LENGTH + 1];
     uint16_t port;
     uint32_t report_interval_s;
     bool has_publish;
     uint32_t last_publish_ms;
     uint32_t publish_count;
-    char topic_report[64];
-    char topic_cmd[64];
-    char topic_ack[64];
+    char topic_report[MQTT_MAX_TOPIC_LENGTH];
+    char topic_cmd[MQTT_MAX_TOPIC_LENGTH];
+    char topic_ack[MQTT_MAX_TOPIC_LENGTH];
 } MqttStatus;
 
 void reporter_begin(void);

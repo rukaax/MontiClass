@@ -1,9 +1,15 @@
 /**
  * @file reporter.h
- * @brief 传感器数据的 HTTP / HTTPS 定时上报与 WebUI 配置。
+ * @brief 环境数据与执行器状态的 MQTT 上报、指令下发与回执。
  *
- * 默认 Base URL 之后追加 /reports；数据与心跳都携带完整有效传感器数据。
- * 配置文件放在 NVS 的 report_cfg 命名空间，键名与 Arduino 版一致。
+ * 主题前缀 mc，用户名与 ClientID 均使用设备 ID：
+ *   mc/{id}/report   环境数据（默认 10 s 一条）
+ *   mc/{id}/actuator 执行器状态（变化即发）
+ *   mc/{id}/online   在线状态（retained，1/0，0 同时作为遗嘱）
+ *   mc/{id}/cmd      平台下发指令（订阅）
+ *   mc/{id}/cmd_ack  指令回执
+ *
+ * 配置保存在 NVS 命名空间 mqtt_cfg（host / port / pass / interval_s）。
  */
 #pragma once
 
@@ -17,30 +23,34 @@
 extern "C" {
 #endif
 
-typedef enum {
-    API_NOT_CONFIGURED = 0,
-    API_PENDING = 1,
-    API_REACHABLE = 2,
-    API_UNREACHABLE = 3,
-} ApiConnectivity;
+#define MQTT_TOPIC_PREFIX "mc"
+#define MQTT_DEFAULT_PORT 1883
+#define MQTT_DEFAULT_REPORT_SECONDS 10
 
 typedef struct {
-    bool has_data_upload;
-    uint32_t last_data_upload_ms;
-    bool has_heartbeat_upload;
-    uint32_t last_heartbeat_upload_ms;
-    ApiConnectivity api_connectivity;
-} ReportUploadStatus;
+    bool configured;        // 已填 broker 地址
+    bool online;            // MQTT 已连接
+    bool link_up;           // Wi-Fi 已连接
+    char broker[64];
+    uint16_t port;
+    uint32_t report_interval_s;
+    bool has_publish;
+    uint32_t last_publish_ms;
+    uint32_t publish_count;
+    char topic_report[64];
+    char topic_cmd[64];
+    char topic_ack[64];
+} MqttStatus;
 
 void reporter_begin(void);
-/** 主循环调用：到点后执行一次阻塞式上报。 */
+/** 主循环调用：到点发布 report；执行器状态变化时发布 actuator。 */
 void reporter_update(const SensorData *data);
-ReportUploadStatus reporter_status(void);
-const char *reporter_device_id(void);
-/** 由网络模块通知 STA 是否已连上路由器（上报只在联网时进行）。 */
+/** 由网络模块通知 STA 是否已连上路由器。 */
 void reporter_set_link_up(bool up);
+const char *reporter_device_id(void);
+MqttStatus reporter_status(void);
 
-/** 挂载 /api/reporting 及其子路径到 80 端口服务器。 */
+/** 挂载 /api/mqtt（GET 状态、POST 保存配置）、/api/mqtt/publish。 */
 void reporter_register_routes(httpd_handle_t server);
 
 #ifdef __cplusplus

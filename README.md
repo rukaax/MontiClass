@@ -29,7 +29,7 @@
 | NTP 校时 | `configTime` + `sntp_set_time_sync_notification_cb` | `esp_sntp` API（同一条状态机） |
 | NVS 配置 | `Preferences` | `nvs_flash` 原生 API，命名空间/键名/阈值二进制格式全部沿用 |
 | WebUI + REST API | `WebServer`（80 端口） | `esp_http_server`，页面用 `EMBED_FILES` 编入 |
-| 数据上报 | 手写 socket + 手动解析 HTTP 响应 | `esp_http_client` + IDF 内置根证书包 |
+| 数据上报 | 手写 socket + 手动解析 HTTP 响应 | **MQTT**（espressif/mqtt）：report / actuator / online，支持指令下发与回执 |
 | 系统日志 | 48 条内存环形缓冲 | 相同容量与 JSON 格式，另加 `ESP_LOGI` 输出 |
 
 ## 目录结构
@@ -52,9 +52,9 @@ MontiClass/
     ├── timekeeper/             # PCF8563T 驱动与 NTP 状态机
     ├── ui/                     # OLED 轮播页、U8g2 适配与大字号字体
     ├── net_portal/             # Wi-Fi 配网、Captive DNS、WebUI 与全部 REST 路由
-    ├── reporter/               # 定时数据/心跳上报
+    ├── reporter/               # MQTT 上报（report / actuator / online）、指令下发与回执
     └── u8g2/                   # U8g2 官方图形库（裁剪字体后内置）
-├── tools/                      # 字体裁剪、OpenOCD 启动、GDB 取证、上报测试脚本
+├── tools/                      # 字体裁剪、OpenOCD 启动、GDB 取证脚本
 └── .github/workflows/          # CI：构建 + 打 tag 自动发布
 ```
 
@@ -252,7 +252,35 @@ CLion 的原生 CMake 集成不适合直接驱动 IDF 工程（它不会调用 `
 - 原 `esp_https_server` 服务、`/tls/ca.crt` 下载与 `local_tls` NVS 命名空间已删除；
 - `/api/status` 不再返回 `httpsReady` / `httpsUrl` / `localCaUrl` 字段；
 - 访问 443 会直接连接失败（NVS 里旧的 `local_tls` 数据不会被读取，可用 `idf.py erase-flash` 一并清除）；
-- **对外 HTTPS 上报仍然可用**（`esp_http_client` + IDF 内置根证书包），与本机证书无关。
+- **数据上报已改为 MQTT**（TCP 1883，明文），不再使用 HTTP/HTTPS 推送，详见下文「MQTT 接入」。
+
+## MQTT 接入（v2.1 起）
+
+设备通过 MQTT 接入 MontiClass 平台内置 Broker（TCP 1883，明文；公网部署请在前面加 TLS 代理）。
+
+| 项目 | 值 |
+| --- | --- |
+| 用户名 / ClientID | **设备 ID**（`esp32s3-<MAC>`，与 Wi-Fi MAC 一致），Broker 按用户名做主题隔离 |
+| 密码 | 平台「MQTT 配置」页的统一接入密钥（在 WebUI「MQTT 上报」卡片填写） |
+| KeepAlive | 60 s；断线由客户端自动重连（5 s 退避） |
+| QoS | 上报 1，在线状态 1（retained） |
+
+主题契约（前缀 `mc`）：
+
+| 主题 | 方向 | 说明 |
+| --- | --- | --- |
+| `mc/{id}/report` | 设备 → 平台 | 环境数据，默认 10 s 一条，字段见平台文档 4.1（另含 `pressure`） |
+| `mc/{id}/actuator` | 设备 → 平台 | 执行器状态，内容变化时发布 |
+| `mc/{id}/online` | 设备 → 平台 | retained，`1` 在线 / `0` 离线，`0` 同时作为遗嘱 |
+| `mc/{id}/cmd` | 平台 → 设备 | 控制指令，字段可选：`led1/led2/led3`、`fan_percent`、`servo_angle`、`buzzer`、`thresholds` |
+| `mc/{id}/cmd_ack` | 设备 → 平台 | 回执 `{"id":..., "ok":true|false, "err"?:...}`，`id` 原样带回 |
+
+`thresholds` 对象支持的键：`outdoor`、`hold`、`aqi`、`temperature`、`humidity`、`fan_timeout`、
+`light_timeout`、`start`（`HH:MM`）、`end`（`HH:MM`）。下发后立即写入 NVS 并生效。
+
+WebUI 调试：首页「MQTT 上报」卡片可填写 Broker、端口、接入密码与上报间隔（密码留空表示保留已保存值），
+并显示连接状态、已发布条数与主题；「立即发布一次」可在未到上报周期时手动推送一条数据。
+接口：`GET /api/mqtt`（状态）、`POST /api/mqtt`（保存配置）、`POST /api/mqtt/publish`。
 
 ## 与旧固件的兼容性
 
@@ -264,7 +292,7 @@ CLion 的原生 CMake 集成不适合直接驱动 IDF 工程（它不会调用 `
 | Wi-Fi | `wifi_config` | `ssid` / `password` | 字符串 |
 | NTP 服务器 | `time_config` | `ntp_server` | 字符串 |
 | 蜂鸣器开关 | `buzzer_cfg` | `enabled` | u8 |
-| 上报配置 | `report_cfg` | `base_url` / `token` / `report_ms` / `heartbeat_ms` | 字符串 + u32 |
+| MQTT 配置 | `mqtt_cfg` | `host` / `port` / `pass` / `interval_s` | 字符串 + u32 |
 
 `Thresholds` 结构体在两个版本中逐字段一致（5 个 float + 2 个 uint16 + 2 个 uint32，共 32 字节），
 因此 ENV5/6/7/8 的迁移逻辑可以原样复用。已安装过 `Siconn-MontiClass.crt` 的客户端在 IP 不变时
@@ -277,11 +305,10 @@ CLion 的原生 CMake 集成不适合直接驱动 IDF 工程（它不会调用 `
 1. **任务模型**：Arduino 版所有逻辑都在 `loop()` 里；ESP-IDF 版 `esp_http_server` 在自己的任务里
    运行回调，因此执行器状态与传感器快照都用互斥锁保护，`sbuf` 等共享数据不再无锁访问。
 2. **主循环节奏**：仍为 `vTaskDelay(15ms)`，`CONFIG_FREERTOS_HZ=1000` 保证 1 ms 调度精度。
-3. **HTTP 上报**：改用 `esp_http_client`，但保留原来的负数传输错误码语义
-   （`-1` 连接失败、`-3` 写失败、`-9` 响应非法、`-11` 读超时、`-13` 时间未就绪），
-   因此 WebUI 与故障排查文档里的含义不变。
-4. **根证书**：改用 IDF 内置的 `esp_crt_bundle`（`CONFIG_MBEDTLS_CERTIFICATE_BUNDLE`），
-   不再嵌入 `data/cert/x509_crt_bundle.bin`；文件保留在仓库中供 Arduino 版使用。
+3. **MQTT 上报**：`components/reporter` 使用 `espressif/mqtt` 组件连接平台内置 Broker，
+   上报环境数据与执行器状态、维护 retained 在线状态，并订阅平台指令（执行器与阈值），执行后回执。
+   原来的 HTTP Base URL / Token / 负数传输错误码已不再使用。
+4. **根证书**：Broker 为明文 TCP，无需证书；`CONFIG_MBEDTLS_CERTIFICATE_BUNDLE` 仍保留供其他 TLS 场景使用。
 5. **WebUI 页面**：Arduino 版在响应时用字符串替换拼装导航栏与 RTC 卡片；ESP-IDF 版把拼装结果
    预先落成静态文件（`components/net_portal/web/*.html`），由 CMake 编入固件，输出逐字节一致。
    页面来源与生成脚本见 `tools/compose_webui.py`。
@@ -294,10 +321,9 @@ CLion 的原生 CMake 集成不适合直接驱动 IDF 工程（它不会调用 `
 
 - `GET /`、`/thresholds`、`/network`、`/actuators`、`/system`
 - `GET /api/status`、`/api/thresholds`、`/api/lighting-config`、`/api/actuator`、`/api/time`、
-  `/api/networks`、`/api/system-info`、`/api/system-log`、`/api/reporting`、`/api/reporting/logs`
+  `/api/networks`、`/api/system-info`、`/api/system-log`、`/api/mqtt`
 - `POST /api/thresholds`、`/api/lighting-config`、`/api/actuator`、`/api/time`、`/api/wifi`、
-  `/api/wifi/reset`、`/api/system-log/clear`、`/api/reporting`、`/api/reporting/send`、
-  `/api/reporting/logs/clear`
+  `/api/wifi/reset`、`/api/system-log/clear`、`/api/mqtt`、`/api/mqtt/publish`
 - `GET /generate_204`、`/hotspot-detect.html`（302 回首页）
 
 ## 验收
@@ -306,12 +332,17 @@ CLion 的原生 CMake 集成不适合直接驱动 IDF 工程（它不会调用 `
 OLED 轮播、传感器、执行器、配网、WebUI、REST 接口、自动策略、NTP、上报、
 持久化与稳定性，附串口关键字速查与常见失败排查表。
 
-上报验收可先用本地接收端代替真实服务器（只需 Python 标准库）：
+MQTT 链路可用 mosquitto 客户端联调（用户名必须是设备 ID）：
 
 ```bash
-python3 tools/report_sink.py --port 8080          # 设备 Base URL 填 http://<电脑IP>:8080/api
-python3 tools/report_sink.py --status 500         # 故意返回错误，验证失败日志
+# 订阅设备上报
+mosquitto_sub -h <平台IP> -p 1883 -u esp32s3-XXXXXXXXXXXX -P <接入密钥> -t 'mc/esp32s3-XXXXXXXXXXXX/#' -v
+# 下发一条控制指令（风扇 60%，阈值温度 28 ℃）
+mosquitto_pub -h <平台IP> -p 1883 -u esp32s3-XXXXXXXXXXXX -P <接入密钥> \
+  -t 'mc/esp32s3-XXXXXXXXXXXX/cmd' -m '{"id":"t1","fan_percent":60,"thresholds":{"temperature":28}}'
 ```
+
+设备收到后回执到 `mc/{id}/cmd_ack`（`{"id":"t1","ok":true,"ts":"..."}`），并立即发布一条 `actuator` 状态。
 
 ## 排障
 

@@ -3,7 +3,7 @@
 用于在真实板卡上复测 ESP-IDF 重构版本。按顺序执行 P1–P10，每项全部打勾即判定通过；
 任一项不符合时记录到文末"验收结论"，并附串口日志片段。
 
-- 适用固件：v2.0+（仓库根目录 `./build.sh`，产物 `build/monticlass.bin`）
+- 适用固件：v2.1+（仓库根目录 `./build.sh`，产物 `build/monticlass.bin`）
 - 硬件接线：与根目录 README「硬件与接线」完全一致，**不需要改动任何接法**
 - 预计耗时：约 60–90 分钟（含 MQ135 预热 3 分钟、稳定性观察 30 分钟）
 - 判定依据：串口日志（115200）+ OLED + WebUI + HTTP 接口返回
@@ -44,7 +44,7 @@
 - 串口终端：`idf.py -p /dev/ttyUSB0 monitor`（115200）
 - 手机或电脑：可连接 2.4 GHz Wi-Fi，能访问设备 IP
 - `curl`（接口验收）
-- 本仓库脚本：`tools/report_sink.py`（上报接收端）
+- mosquitto 客户端（`mosquitto_sub` / `mosquitto_pub`）用于观察上报与下发指令
 - 手电筒 / 遮挡物（TEMT6000）、热风或空调（温度）、人体走动（雷达）
 
 ### 0.3 参考默认值（无已保存配置时）
@@ -58,7 +58,7 @@
 | 无人关风扇 / 关灯延时 | 60 s / 60 s |
 | NTP 服务器 | `pool.ntp.org`（固定 Asia/Shanghai） |
 | 蜂鸣器 | 启用 |
-| 上报周期 / 心跳周期 | 10 s / 60 s |
+| MQTT 上报间隔 | 10 s |
 
 ---
 
@@ -88,7 +88,7 @@ idf.py -p /dev/ttyUSB0 flash monitor
 | 7 | `[SERVO] initialized gpio=21 ... reversed=yes` | 舵机 PWM 就绪 | ☐ |
 | 8 | `[FAN] initialized L9110H IN1=GPIO41 IN2=GPIO42 pwm=20000Hz` | 风扇 PWM 就绪 | ☐ |
 | 9 | `[LIGHT] initialized ... maxDuty=1023/1023 (100% = full 5V)` | 三路 LED 就绪（5V 灯带，无电压限幅） | ☐ |
-| 10 | `[REPORT] device_id=esp32s3-XXXXXXXXXXXX configured=no report=10s heartbeat=60s` | 上报模块初始化 | ☐ |
+| 10 | `[MQTT] device_id=esp32s3-XXXXXXXXXXXX configured=no report=10s heartbeat=60s` | 上报模块初始化 | ☐ |
 | 11 | `[WiFi] provisioning AP: RX-Classroom-demo (open), portal: http://192.168.4.1` | 进入配网 | ☐ |
 | 12 | `ADC: initialized light1=GPIO7 light2=GPIO6 mq135=GPIO15` | ADC 就绪 | ☐ |
 | 13 | `[AHT10] initialized addr=0x38 model=AHT10 ...: 24.5C 55.2%` | AHT10 就绪且首次读数正常（model 可能是 AHT20/21/30） | ☐ |
@@ -181,7 +181,7 @@ idf.py -p /dev/ttyUSB0 flash monitor
 | --- | --- | --- | --- |
 | `/` 首页 | 实时数据 | 光照/空气/温度/湿度每 2 s 刷新；预热期显示"预热并建立基线中" | ☐ |
 | | 顶部网络行 | 配网时显示"配网热点：RX-Classroom-demo（无密码）"，联网后显示设备 IP | ☐ |
-| | 上报摘要 | "最近数据上报/最近心跳上报/API 是否连通"随时间更新 | ☐ |
+| | 上报摘要 | "最近发布/发布条数/MQTT 连接"随时间更新 | ☐ |
 | | RTC 卡片 | 显示上海时间，可保存 NTP、手动校时、立即 NTP 校时 | ☐ |
 | `/thresholds` | 拖动 7 个滑块 + 起止时间 | 保存后立即生效；越界（如温度 61）被拒绝并提示 | ☐ |
 | `/network` | 扫描/连接/清除 | 与 P3 一致 | ☐ |
@@ -223,7 +223,7 @@ curl -s http://$IP/api/reporting/logs
 | `/api/time` | `now/date/time/valid/ntpServer/ntpPending` | ☐ |
 | `/api/networks` | `networks[]/scanning/error`（轮询到 `scanning:false` 后出结果） | ☐ |
 | `/api/system-info` | `chip/cpuMHz/cpuId/flashBytes/appBytes/appPartitionBytes/heap*/psram*/temperature(null)/oledI2c/rtcI2c` | ☐ |
-| `/api/reporting` | `deviceId/baseUrl/tokenConfigured/configured/reportIntervalSec/heartbeatIntervalSec/secure/tlsTimeReady/wifiConnected/uptimeMs/hasDataUpload/lastDataUploadMs/hasHeartbeatUpload/lastHeartbeatUploadMs/apiConnectivity/lastHttpCode` | ☐ |
+| `/api/mqtt` | `deviceId/broker/port/reportIntervalSec/configured/online/linkUp/passwordConfigured/hasPublish/lastPublishMs/publishCount/topicReport/topicCmd/topicAck/uptimeMs` | ☐ |
 | `/api/reporting/logs` | 数组，元素含 `timeMs/kind/code/requestBytes/response` | ☐ |
 
 写接口（逐条执行，注意返回码）：
@@ -321,56 +321,52 @@ curl -s -X POST http://$IP/api/actuator -d 'mode=auto'
 
 ---
 
-## P8 数据上报
+## P8 MQTT 上报与指令下发
 
-### P8.1 用本地接收端（推荐，无需外网）
+### P8.1 连接与上报
+
+准备：电脑上用 mosquitto 客户端订阅（用户名必须是设备 ID）：
 
 ```bash
-# 电脑上（与设备同一局域网）
-python3 tools/report_sink.py --port 8080
-# 需要验证 Token 时：
-python3 tools/report_sink.py --port 8080 --token mytoken
+mosquitto_sub -h <BrokerIP> -p 1883 -u esp32s3-XXXXXXXXXXXX -P <接入密钥> -t 'mc/esp32s3-XXXXXXXXXXXX/#' -v
 ```
 
-设备 WebUI 首页"数据上报"填：
-
-| 字段 | 值 |
-| --- | --- |
-| API Base URL | `http://<电脑IP>:8080/api`（固件自动追加 `/reports`） |
-| 设备 Token | 留空或与 `--token` 一致 |
-| 数据周期 / 心跳周期 | 10 / 60（或改成 5 / 20 加快验收） |
+设备 WebUI 首页「MQTT 上报」填 Broker 地址、端口 1883、接入密码、上报间隔 10 s，保存。
 
 | 步骤 | 期望 | ☐ |
 | --- | --- | --- |
-| 1 | 保存后约 1 s 发起首次上报；接收端打印 JSON | ☐ |
-| 2 | 串口 `[REPORT] report HTTP 201 uploaded bytes=...`，WebUI 显示"上次上报成功" | ☐ |
-| 3 | JSON 含 `device_id/light1/light2/light1_adc/light2_adc/presence`，预热后含 `aqi`，温湿度有效时含 `temperature/humidity`，RTC 有效时含 `timestamp` | ☐ |
-| 4 | 等待心跳周期 | 收一条 `kind=heartbeat`，且同样携带完整数据；摘要"最近心跳上报"更新 | ☐ |
-| 5 | 点"立即上报当前数据" | 约 0.3 s 后收到一条 `manual` | ☐ |
-| 6 | 上报日志区 | 显示 `启动后 Ns [report] HTTP 201 bytes=...`；"清空回调日志"生效 | ☐ |
-| 7 | Token 字段留空再保存 | `tokenConfigured` 仍为 true（保留原 Token） | ☐ |
-| 8 | 心跳周期填 0 | 不再发心跳，只发数据 | ☐ |
-| 9 | 用 `--status 500` 重启接收端 | 串口 `failed: HTTP 500`，WebUI 显示"上次上报 HTTP 500"，`apiConnectivity=reachable` | ☐ |
+| 1 | 保存后 5 s 内 | 串口 `[MQTT] connected <broker>:1883 as esp32s3-...`；WebUI 显示"已连接" | ☐ |
+| 2 | 订阅端 | 收到 `mc/{id}/online` = `1`（retained） | ☐ |
+| 3 | 每 10 s | 收到 `mc/{id}/report`，含 `device_id/light1/light2/light1_adc/light2_adc/presence`；MQ135 预热后含 `aqi`；温湿度有效时含 `temperature/humidity`；接入 BMP280 时含 `pressure`；RTC/NTP 有效时含 `ts` | ☐ |
+| 4 | 修改灯带亮度 | 收到 `mc/{id}/actuator`，`led1..3` 与设置一致；状态不变时不重复发布 | ☐ |
+| 5 | 点"立即发布一次" | 立即收到一条 `report` 与一条 `actuator` | ☐ |
+| 6 | 设备断电 | 订阅端收到 `online` = `0`（遗嘱生效），平台显示离线 | ☐ |
+| 7 | 密码留空再次保存 | `passwordConfigured` 仍为 true（保留原密钥） | ☐ |
 
-### P8.2 失败注入
+### P8.2 指令下发
+
+向 `mc/{id}/cmd` 发布下列 JSON，逐条验证：
+
+| 步骤 | 发送内容 | 期望 | ☐ |
+| --- | --- | --- | --- |
+| 1 | `{"id":"c1","fan_percent":60}` | 风扇转到 60%；`cmd_ack` `{"id":"c1","ok":true}`；收到 `actuator`，`fan_percent=60`、`manual=true` | ☐ |
+| 2 | `{"id":"c2","led1":30,"led2":40,"led3":50}` | 三路灯对应亮度，`cmd_ack` ok | ☐ |
+| 3 | `{"id":"c3","servo_angle":120}` | 舵机到 120°，`cmd_ack` ok | ☐ |
+| 4 | `{"id":"c4","buzzer":false}` | 蜂鸣器关闭并持久化，`cmd_ack` ok | ☐ |
+| 5 | `{"id":"c5","thresholds":{"temperature":28,"humidity":55}}` | `/api/thresholds` 显示 28 / 55；重启后仍生效；`cmd_ack` ok | ☐ |
+| 6 | `{"id":"c6","thresholds":{"start":"19:00","fan_timeout":30}}` | 自动调光开始时间 19:00、无人关风扇 30 s | ☐ |
+| 7 | `{"id":"c7","fan_percent":150}` | 钳位到 100%，`cmd_ack` ok | ☐ |
+| 8 | 非法 JSON（如 `{`） | 设备串口 `cmd: invalid JSON, ignored`，不回执 | ☐ |
+| 9 | 用其他用户名订阅同一主题 | 收不到任何数据（Broker ACL 隔离） | ☐ |
+
+### P8.3 失败注入
 
 | 场景 | 期望 | ☐ |
 | --- | --- | --- |
-| Base URL 改成不存在的域名（HTTP） | `lastHttpCode=-1`，日志 `connection failed`，WebUI "网络错误 -1" | ☐ |
-| Base URL 存非法值（如 `ftp://x`）| 保存被拒绝（400） | ☐ |
-| 断网后点"立即上报" | 409 + "Wi-Fi is not connected" | ☐ |
-| 接收端 `--status 404` | 日志记录 HTTP 404，正文片段保留 | ☐ |
-
-### P8.3 HTTPS 上报
-
-| 步骤 | 期望 | ☐ |
-| --- | --- | --- |
-| 1 | Base URL 设为 `https://httpbin.org/post` 之类公网 HTTPS（固件会请求 `/post/reports`） | 能建立 TLS 连接并收到 HTTP 状态码（404/405 也算链路成功） | ☐ |
-| 2 | 若 RTC 未校时 | 上报被推迟，日志出现 `-13` + `waiting for network time; HTTPS request deferred` | ☐ |
-| 3 | 时间就绪后 | 串口 `[REPORT] TLS clock synchronized`，随后正常上报 | ☐ |
-| 4 | 证书不匹配的域名 | `lastHttpCode=-1`（TLS 校验失败），日志提示 TLS 连接失败 | ☐ |
-
-> HTTPS 使用 IDF 内置根证书包（`CONFIG_MBEDTLS_CERTIFICATE_BUNDLE`），需能访问 NTP 与目标站点。
+| Broker 地址不存在 | 串口无 `connected`；WebUI 显示"连接中"，每 5 s 自动重连 | ☐ |
+| 密码错误 | Broker 拒绝连接，反复重连，不产生上报 | ☐ |
+| Wi-Fi 断开 | 串口 `[MQTT] disconnected`，订阅端收到 `online` = `0` | ☐ |
+| 上报间隔填 0 或超过 3600 | 保存时被拒绝或钳位到合法范围 | ☐ |
 
 ---
 
@@ -379,9 +375,9 @@ python3 tools/report_sink.py --port 8080 --token mytoken
 | 步骤 | 操作 | 期望 | ☐ |
 | --- | --- | --- | --- |
 | 1 | 修改若干阈值 + 上报配置 + 关蜂鸣器 | 正常保存 | ☐ |
-| 2 | 断电重上电（**不擦除**） | 串口 `[NVS] thresholds restored: ...`，数值与断电前一致；上报配置与蜂鸣器状态保留 | ☐ |
+| 2 | 断电重上电（**不擦除**） | 串口 `[NVS] thresholds restored: ...`，数值与断电前一致；MQTT 配置与蜂鸣器状态保留 | ☐ |
 | 3 | "清除已保存网络"后重启 | Wi-Fi 被清除，**阈值/上报/蜂鸣器仍保留** | ☐ |
-| 4 | 从 PlatformIO 版升级（可选但推荐）：先烧 Arduino 版，把室外阈值改成 55%，再执行 `idf.py flash`（**不 erase**） | 串口 `[NVS] thresholds restored: outdoorLight=55%`，Wi-Fi 与上报配置沿用 | ☐ |
+| 4 | 从 PlatformIO 版升级（可选但推荐）：先烧 Arduino 版，把室外阈值改成 55%，再执行 `idf.py flash`（**不 erase**） | 串口 `[NVS] thresholds restored: outdoorLight=55%`，Wi-Fi 沿用（MQTT 配置需在 WebUI 重新填写） | ☐ |
 | 5 | 回退到 Arduino 版（可选） | `pio run -t upload` 会一并写入它自己的分区表与 otadata，可正常启动；只要不 `erase`，NVS 仍保留 | ☐ |
 | 6 | 恢复出厂 | `idf.py erase-flash` 后重新烧录，回到默认阈值与配网热点 | ☐ |
 
@@ -416,7 +412,7 @@ python3 tools/report_sink.py --port 8080 --token mytoken
 | `[SERVO]` `[FAN]` `[LIGHT]` | actuators | 初始化、自动/手动目标、风扇 RPM |
 | `[BUZZER]` | actuators | 越限鸣叫、开关持久化 |
 | `[sensor]` `ADC:` `AHT10:` | sensors | 预热、基线、驱动就绪 |
-| `[REPORT]` | reporter | 上报结果与传输错误码 |
+| `[MQTT]` | reporter | 上报结果与传输错误码 |
 | `[WiFi]` | net_portal | 配网、连接、扫描、超时 |
 
 ## 附录 B 常见失败与排查
@@ -433,7 +429,7 @@ python3 tools/report_sink.py --port 8080 --token mytoken
 | 舵机抖动或不动 | 舵机由 3.3 V 供电、共地缺失 | 换独立 5 V 电源并共地 |
 | AQI 一直为空 | 未满 180 s 预热 | 等预热完成，看 `airReady` |
 | 上报 `-13` | RTC/NTP 时间未就绪 | 先完成 P7，再测 HTTPS |
-| 上报 `-1` | DNS/连接/证书失败 | 检查 Base URL、网络、根证书包是否启用 |
+| MQTT 一直“连接中” | Broker 不可达 / 密码错误 | `telnet <broker> 1883`；核对密码与端口；串口看是否反复重连 |
 
 ---
 
@@ -448,7 +444,7 @@ python3 tools/report_sink.py --port 8080 --token mytoken
 | P5 | REST 接口 | ☐ 通过 ☐ 不通过 | |
 | P6 | 自动控制策略 | ☐ 通过 ☐ 不通过 | |
 | P7 | 时钟与 NTP | ☐ 通过 ☐ 不通过 | |
-| P8 | 数据上报 | ☐ 通过 ☐ 不通过 | |
+| P8 | MQTT 上报与指令下发 | ☐ 通过 ☐ 不通过 | |
 | P9 | 持久化与兼容 | ☐ 通过 ☐ 不通过 | |
 | P10 | 稳定性与异常 | ☐ 通过 ☐ 不通过 | |
 

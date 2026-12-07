@@ -161,9 +161,9 @@ pre{background:var(--hover);border-radius:4px;padding:12px 16px;font-size:12px;l
     <h1>教室环境监测器</h1>
     <p id="network" class="muted">加载中…</p>
     <div class="network-details">
-      <div><span class="muted">最近数据上报</span><strong id="lastDataUpload">--</strong></div>
-      <div><span class="muted">最近心跳上报</span><strong id="lastHeartbeatUpload">--</strong></div>
-      <div><span class="muted">API 是否连通</span><strong id="apiConnectivity">--</strong></div>
+      <div><span class="muted">最近发布</span><strong id="lastDataUpload">--</strong></div>
+      <div><span class="muted">发布条数</span><strong id="lastHeartbeatUpload">--</strong></div>
+      <div><span class="muted">MQTT 连接</span><strong id="apiConnectivity">--</strong></div>
     </div>
     <section class="card">
       <h2>实时数据</h2>
@@ -200,53 +200,24 @@ pre{background:var(--hover);border-radius:4px;padding:12px 16px;font-size:12px;l
       </div>
     </section>
     <section class="card">
-      <h2>数据上报</h2>
-      <p class="muted">设备 ID：<span id="reportDeviceId">--</span></p>
+      <h2>MQTT 上报</h2>
+      <p class="muted">设备 ID：<span id="reportDeviceId">--</span> · 用户名与 ClientID 均使用设备 ID</p>
       <form id="reportingForm" onsubmit="saveReporting(event)">
-        <label
-           class="row"><span class="lbl">API Base URL</span><input
-            id="reportBaseUrl"
-            name="base_url"
-            type="url"
-            maxlength="240"
-            pattern="https?://.*"
-            placeholder="https://api.example.com/api"
-            required /></label
-        ><label
-           class="row"><span class="lbl">设备 Token（可选）</span><input
-            id="reportToken"
-            name="token"
-            type="password"
-            maxlength="512"
-            placeholder="已配置时留空可保留" /></label
-        ><label
-           class="row"><span class="lbl">数据上报间隔（秒）</span><input
-            id="reportInterval"
-            name="report_interval"
-            type="number"
-            min="1"
-            max="86400"
-            step="1"
-            required /></label
-        ><label
-           class="row"><span class="lbl">心跳间隔（秒，0=关闭）</span><input
-            id="heartbeatInterval"
-            name="heartbeat_interval"
-            type="number"
-            min="0"
-            max="86400"
-            step="1"
-            required /></label
-        ><button type="submit">保存上报配置</button>
+        <label class="row"><span class="lbl">Broker 地址</span
+          ><input id="mqttBroker" name="broker" maxlength="63" placeholder="平台所在机器 IP 或域名" required /></label
+        ><label class="row"><span class="lbl">端口</span
+          ><input id="mqttPort" name="port" type="number" min="1" max="65535" step="1" required /></label
+        ><label class="row"><span class="lbl">接入密码</span
+          ><input id="mqttPassword" name="password" type="password" maxlength="63" placeholder="在平台「MQTT 配置」页复制；已配置时留空可保留" /></label
+        ><label class="row"><span class="lbl">上报间隔（秒）</span
+          ><input id="mqttInterval" name="report_interval" type="number" min="1" max="3600" step="1" required /></label
+        ><button type="submit">保存 MQTT 配置</button>
       </form>
       <div class="grid">
-        <button type="button" onclick="manualReport()">立即上报当前数据</button
-        ><button type="button" onclick="clearReportLogs()">清空回调日志</button>
+        <button type="button" onclick="manualReport()">立即发布一次</button>
       </div>
       <p id="reportStatus" class="muted">读取配置中…</p>
-      <pre id="reportLogs" class="muted" style="white-space: pre-wrap; max-height: 260px; overflow: auto">
-暂无回调日志</pre
-      >
+      <p id="mqttTopics" class="muted"></p>
     </section>
     <script>
       const unit = { light: "%", light2: "%", air: " AQI", temperature: " °C", humidity: "%", pressure: " hPa" };
@@ -280,62 +251,64 @@ pre{background:var(--hover);border-radius:4px;padding:12px 16px;font-size:12px;l
           document.getElementById("network").textContent = "读取设备状态失败";
         }
       }
-      function reportingStatus(r) {
-        if (!r.configured) return "尚未配置";
-        if (r.secure && !r.tlsTimeReady) return "已配置，正在同步 HTTPS 证书校验时间";
-        if (r.lastHttpCode >= 200 && r.lastHttpCode < 300) return "已配置，上次上报成功";
-        if (r.lastHttpCode > 0) return "已配置，上次上报 HTTP " + r.lastHttpCode;
-        if (r.lastHttpCode < 0) return "已配置，上次上报网络错误 " + r.lastHttpCode;
-        return "已配置，等待上报";
-      }
-      function relativeUpload(has, timestamp) {
-        if (!has || !latestReportState) return "无记录";
-        let base = ((latestReportState.uptimeMs - timestamp) >>> 0) / 1000,
-          seconds = Math.floor(base + (Date.now() - latestReportReceivedAt) / 1000);
+      function relativePublish() {
+        let r = latestReportState;
+        if (!r || !r.hasPublish) return "无记录";
+        let seconds =
+          Math.floor((r.uptimeMs - r.lastPublishMs) / 1000) + Math.floor((Date.now() - latestReportReceivedAt) / 1000);
         if (seconds < 5) return "刚刚";
         if (seconds < 60) return seconds + " 秒前";
         if (seconds < 3600) return Math.floor(seconds / 60) + " 分钟前";
-        if (seconds < 86400) return Math.floor(seconds / 3600) + " 小时前";
-        return Math.floor(seconds / 86400) + " 天前";
+        return Math.floor(seconds / 3600) + " 小时前";
       }
       function renderReportSummary() {
         let r = latestReportState;
         if (!r) return;
-        document.getElementById("lastDataUpload").textContent = relativeUpload(
-          r.hasDataUpload,
-          r.lastDataUploadMs,
-        );
-        document.getElementById("lastHeartbeatUpload").textContent = relativeUpload(
-          r.hasHeartbeatUpload,
-          r.lastHeartbeatUploadMs,
-        );
-        let api = "待检测";
-        if (!r.configured) api = "未配置";
-        else if (!r.wifiConnected) api = "不通（Wi-Fi 未连接）";
-        else if (r.apiConnectivity === "reachable") api = "连通";
-        else if (r.apiConnectivity === "unreachable") api = "不通";
-        document.getElementById("apiConnectivity").textContent = api;
+        document.getElementById("lastDataUpload").textContent = relativePublish();
+        document.getElementById("lastHeartbeatUpload").textContent = r.publishCount + " 条";
+        document.getElementById("apiConnectivity").textContent = r.online
+          ? "已连接"
+          : r.configured
+            ? r.linkUp
+              ? "连接中"
+              : "等待 Wi-Fi"
+            : "未配置";
+      }
+      function mqttStatusText(r) {
+        if (!r.configured) return "未配置 Broker 地址";
+        if (!r.linkUp) return "已配置，等待 Wi-Fi 连接";
+        if (r.online)
+          return (
+            "已连接 " +
+            r.broker +
+            ":" +
+            r.port +
+            (r.hasPublish ? "，已发布 " + r.publishCount + " 条" : "")
+          );
+        return "正在连接 " + r.broker + ":" + r.port + "…";
       }
       async function reporting(force = false) {
         let t = document.getElementById("reportStatus");
         try {
-          let response = await fetch("/api/reporting", { cache: "no-store" });
+          let response = await fetch("/api/mqtt", { cache: "no-store" });
           if (!response.ok) throw new Error(response.status);
           let r = await response.json();
           latestReportState = r;
           latestReportReceivedAt = Date.now();
           renderReportSummary();
           document.getElementById("reportDeviceId").textContent = r.deviceId;
+          document.getElementById("mqttTopics").textContent =
+            "数据 " + r.topicReport + " · 指令 " + r.topicCmd + " · 回执 " + r.topicAck;
           if (!reportFormLoaded || force) {
-            setReportField("reportBaseUrl", r.baseUrl, force);
-            setReportField("reportInterval", r.reportIntervalSec, force);
-            setReportField("heartbeatInterval", r.heartbeatIntervalSec, force);
+            setReportField("mqttBroker", r.broker, force);
+            setReportField("mqttPort", r.port, force);
+            setReportField("mqttInterval", r.reportIntervalSec, force);
             reportFormLoaded = true;
             if (force) dirtyReportFields.clear();
           }
-          if (!reportSaving) t.textContent = reportingStatus(r);
+          if (!reportSaving) t.textContent = mqttStatusText(r);
         } catch (e) {
-          if (!reportSaving) t.textContent = "读取上报配置失败";
+          if (!reportSaving) t.textContent = "读取 MQTT 配置失败";
         }
       }
       async function saveReporting(e) {
@@ -344,15 +317,15 @@ pre{background:var(--hover);border-radius:4px;padding:12px 16px;font-size:12px;l
         reportSaving = true;
         try {
           t.textContent = "正在保存…";
-          let r = await fetch("/api/reporting", {
+          let r = await fetch("/api/mqtt", {
             method: "POST",
             body: new URLSearchParams(new FormData(e.target)),
           });
           let j = await r.json();
-          if (!r.ok || !j.ok) throw new Error(j.error || r.status);
-          document.getElementById("reportToken").value = "";
+          if (!r.ok || !j.ok) throw new Error(j.err || j.error || r.status);
+          document.getElementById("mqttPassword").value = "";
           await reporting(true);
-          t.textContent = "保存成功，联网后将自动上报";
+          t.textContent = "保存成功，正在连接 Broker";
         } catch (e) {
           t.textContent = "保存失败：" + e.message;
         } finally {
@@ -362,52 +335,18 @@ pre{background:var(--hover);border-radius:4px;padding:12px 16px;font-size:12px;l
       async function manualReport() {
         let t = document.getElementById("reportStatus");
         try {
-          t.textContent = "正在上报当前数据…";
-          let r = await fetch("/api/reporting/send", { method: "POST" }),
+          let r = await fetch("/api/mqtt/publish", { method: "POST" }),
             j = await r.json();
-          t.textContent = r.ok && j.ok ? "手动上报已排队" : "手动上报失败：" + (j.error || r.status);
+          t.textContent = r.ok && j.ok ? "已发布一条数据" : "发布失败：" + (j.err || r.status);
         } catch (e) {
-          t.textContent = "手动上报请求失败";
+          t.textContent = "发布请求失败";
         }
-      }
-      async function reportingLogs() {
-        try {
-          let r = await (await fetch("/api/reporting/logs", { cache: "no-store" })).json(),
-            p = document.getElementById("reportLogs");
-          if (!r.length) {
-            p.textContent = "暂无回调日志";
-            return;
-          }
-          p.textContent = r
-            .slice()
-            .reverse()
-            .map(
-              (x) =>
-                "启动后 " +
-                Math.floor(x.timeMs / 1000) +
-                "s [" +
-                x.kind +
-                "] HTTP " +
-                x.code +
-                " bytes=" +
-                x.requestBytes +
-                "\n" +
-                x.response,
-            )
-            .join("\n\n");
-        } catch (e) {}
-      }
-      async function clearReportLogs() {
-        await fetch("/api/reporting/logs/clear", { method: "POST" });
-        reportingLogs();
       }
       refresh();
       reporting();
-      reportingLogs();
       setInterval(refresh, 2000);
       setInterval(renderReportSummary, 1000);
-      setInterval(reporting, 10000);
-      setInterval(reportingLogs, 3000);
+      setInterval(reporting, 5000);
     </script>
   
 <section class="card rtc-card">
@@ -483,46 +422,6 @@ pre{background:var(--hover);border-radius:4px;padding:12px 16px;font-size:12px;l
 
 
 
-<script>
-  (function () {
-    const status = () => document.getElementById("reportStatus"),
-      logs = () => document.getElementById("reportLogs");
-    window.clearReportLogs = async function () {
-      try {
-        status().textContent = "正在清空回调日志…";
-        let r = await fetch("/api/reporting/logs/clear", {
-            method: "POST",
-            cache: "no-store",
-            headers: { "Content-Type": "application/x-www-form-urlencoded" },
-          }),
-          j = await r.json();
-        if (!r.ok || !j.ok) throw new Error(j.error || r.status);
-        logs().textContent = "暂无回调日志";
-        status().textContent = "回调日志已清空";
-      } catch (e) {
-        status().textContent = "清空日志失败：" + e.message;
-      }
-    };
-    window.saveReporting = async function (e) {
-      e.preventDefault();
-      try {
-        status().textContent = "正在保存…";
-        let r = await fetch("/api/reporting", {
-            method: "POST",
-            cache: "no-store",
-            headers: { "Content-Type": "application/x-www-form-urlencoded" },
-            body: new URLSearchParams(new FormData(e.target)),
-          }),
-          j = await r.json();
-        if (!r.ok || !j.ok) throw new Error(j.error || r.status);
-        document.getElementById("reportToken").value = "";
-        status().textContent = "保存成功，正在上报";
-        setTimeout(() => window.reporting(true), 1100);
-      } catch (e) {
-        status().textContent = "保存失败：" + e.message;
-      }
-    };
-  })();
-</script>
+
 </main></body>
 </html>

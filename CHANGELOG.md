@@ -3,6 +3,34 @@
 自 v2.0 起，仓库根目录即 ESP-IDF 工程；v1.x（Arduino / PlatformIO）保留在 `monticlass-v1` 分支，
 最后一次发布为 V1.3.3。
 
+## v2.1
+
+**数据上报全面迁移到 MQTT，并支持平台通过 MQTT 下发执行器与阈值控制。**
+
+### MQTT 上报（替代 HTTP 上报）
+
+- 引入 `espressif/mqtt` 与 `espressif/cjson` 组件；`components/reporter` 重写为 MQTT 客户端，
+  连接平台内置 Broker（TCP 1883，KeepAlive 60 s，QoS 1，5 s 重连退避）。
+- 用户名与 ClientID 均为设备 ID（`esp32s3-<MAC>`），满足 Broker 的主题隔离要求。
+- 主题：`mc/{id}/report`（环境数据，默认 10 s）、`mc/{id}/actuator`（执行器状态，变化即发）、
+  `mc/{id}/online`（retained `1`/`0`，`0` 作为遗嘱）、`mc/{id}/cmd_ack`（指令回执）。
+- 报文字段与平台文档一致：`device_id`、`ts`、`light1/light2`、`light1_adc/light2_adc`、`aqi`、
+  `temperature`、`humidity`、`presence`、`fan_rpm`，另附带 `pressure`；无 RTC 时省略 `ts`。
+- 删除 HTTP/HTTPS 上报、Token、心跳周期与回调日志，以及 `/api/reporting*` 接口与 `tools/report_sink.py`。
+
+### MQTT 指令下发
+
+- 订阅 `mc/{id}/cmd`，支持字段：`led1/led2/led3`、`fan_percent`、`servo_angle`、`buzzer`，
+  以及扩展的 `thresholds` 对象（`outdoor/hold/aqi/temperature/humidity/fan_timeout/light_timeout/start/end`）。
+- 执行后回执 `cmd_ack`（原样带回 `id`，失败时附带 `err`），并立即发布一条 `actuator` 状态。
+- 数值自动钳位（百分比 0–100，舵机 0–180），非法 JSON 忽略并记录日志。
+
+### 设置页
+
+- 首页「数据上报」卡片改为「MQTT 上报」：Broker 地址、端口、接入密码（留空保留已保存值）、
+  上报间隔；显示连接状态、已发布条数与主题；提供“立即发布一次”。
+- 新接口：`GET /api/mqtt`、`POST /api/mqtt`、`POST /api/mqtt/publish`。
+
 ## v2.0
 
 **从 Arduino/PlatformIO 迁移到 ESP-IDF，并按新硬件重做传感器、执行器与前端。**

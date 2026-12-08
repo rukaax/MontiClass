@@ -160,6 +160,12 @@ static bool publish(const char *topic, char *json) {
     return true;
 }
 
+/** 按指定小数位写入数值：cJSON 默认会把 float 打成 17 位有效数字。 */
+static void add_number(cJSON *root, const char *key, double value, unsigned decimals) {
+    const double factor = pow(10.0, (double)decimals);
+    cJSON_AddNumberToObject(root, key, round(value * factor) / factor);
+}
+
 static void add_timestamp(cJSON *root) {
     char timestamp[32];
     rtc_iso_string(timestamp, sizeof(timestamp));
@@ -172,21 +178,22 @@ static void publish_report(const SensorData *data) {
     cJSON_AddStringToObject(root, "device_id", s_device_id);
     add_timestamp(root);
 
-    cJSON_AddNumberToObject(root, "light1", data->light1Percent);
-    cJSON_AddNumberToObject(root, "light2", data->light2Percent);
+    // 字段与平台文档 4.1 一致：百分比/温度/湿度/气压保留 1 位小数，AQI 与 ADC 为整数。
+    add_number(root, "light1", data->light1Percent, 1);
+    add_number(root, "light2", data->light2Percent, 1);
     cJSON_AddNumberToObject(root, "light1_adc", data->light1Raw);
     cJSON_AddNumberToObject(root, "light2_adc", data->light2Raw);
     if (data->mq135WarmedUp && !isnan(data->mq135AqiEstimate)) {
-        cJSON_AddNumberToObject(root, "aqi", data->mq135AqiEstimate);
+        add_number(root, "aqi", data->mq135AqiEstimate, 0);
     }
     if (data->thValid && isfinite(data->temperatureC)) {
-        cJSON_AddNumberToObject(root, "temperature", data->temperatureC);
+        add_number(root, "temperature", data->temperatureC, 1);
     }
     if (data->thValid && isfinite(data->humidityPercent)) {
-        cJSON_AddNumberToObject(root, "humidity", data->humidityPercent);
+        add_number(root, "humidity", data->humidityPercent, 1);
     }
     if (data->pressureValid && isfinite(data->pressureHpa)) {
-        cJSON_AddNumberToObject(root, "pressure", data->pressureHpa);
+        add_number(root, "pressure", data->pressureHpa, 1);
     }
     cJSON_AddBoolToObject(root, "presence", data->presenceDetected);
     if (fan_ready()) cJSON_AddNumberToObject(root, "fan_rpm", fan_rpm());

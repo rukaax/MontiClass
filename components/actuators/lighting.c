@@ -19,6 +19,8 @@
 #define PWM_MAX_DUTY ((uint16_t)PWM_FULL_SCALE_DUTY)
 // 自动模式每个新光照样本最多调整 1% 亮度。
 #define AUTOMATIC_DUTY_STEP ((uint16_t)(((uint32_t)PWM_MAX_DUTY + 50U) / 100U))
+// 软件缓升/缓降：0% <-> 100% 用 500 ms 走完，避免手动滑杆和自动开关灯时出现台阶。
+#define LIGHT_RAMP_MS 500U
 
 // 三路 LED 各占一个独立的 LEDC 定时器，写入任一路不会影响另外两路；
 // 蜂鸣器使用通道 0 / 定时器 0，因此 LED 从通道 1 开始分配。
@@ -28,8 +30,10 @@ static const int kPins[3] = {kLed1, kLed2, kLed3};
 
 static bool s_ready = false;
 static bool s_manual = false;
-static uint16_t s_duties[3] = {0, 0, 0};
+static uint16_t s_duties[3] = {0, 0, 0};   // 当前实际输出的占空比
+static uint16_t s_targets[3] = {0, 0, 0};  // 目标占空比，由 update 逐步逼近
 static uint32_t s_last_log_ms = 0;
+static uint32_t s_last_update_ms = 0;
 
 static uint16_t duty_from_percent(float brightness_percent) {
     if (brightness_percent < 0.0f) brightness_percent = 0.0f;
@@ -88,6 +92,8 @@ void lighting_init(void) {
     }
 
     s_duties[0] = s_duties[1] = s_duties[2] = 0;
+    s_targets[0] = s_targets[1] = s_targets[2] = 0;
+    s_last_update_ms = app_millis();
     s_ready = true;
     slog_printf("[LIGHT] initialized LED1=GPIO%d LED2=GPIO%d LED3=GPIO%d pwm=%luHz resolution=10bit "
                 "maxDuty=%u/%u (100%% = full 5V)",
@@ -101,11 +107,9 @@ void lighting_adjust_automatic(int8_t direction) {
         actuators_unlock();
         return;
     }
-    // 以 LED2 作为同步基准，三路保持同一占空比。
-    const uint16_t synchronized_duty = adjusted_automatic_duty(direction, s_duties[1]);
-    write_duty(0, synchronized_duty);
-    write_duty(1, synchronized_duty);
-    write_duty(2, synchronized_duty);
+    // 以 LED2 作为同步基准，三路保持同一目标占空比；实际输出由 lighting_update 缓动。
+    const uint16_t synchronized_duty = adjusted_automatic_duty(direction, s_targets[1]);
+    s_targets[0] = s_targets[1] = s_targets[2] = synchronized_duty;
 
     const uint32_t now = app_millis();
     if (now - s_last_log_ms >= 2000) {
@@ -122,9 +126,7 @@ void lighting_turn_off_automatic(void) {
         actuators_unlock();
         return;
     }
-    write_duty(0, 0);
-    write_duty(1, 0);
-    write_duty(2, 0);
+    s_targets[0] = s_targets[1] = s_targets[2] = 0;
     actuators_unlock();
 }
 
@@ -135,11 +137,11 @@ bool lighting_set_manual(uint8_t led1_percent, uint8_t led2_percent, uint8_t led
         return false;
     }
     s_manual = true;
-    write_duty(0, duty_from_percent((float)led1_percent));
-    write_duty(1, duty_from_percent((float)led2_percent));
-    write_duty(2, duty_from_percent((float)led3_percent));
-    slog_printf("[LIGHT] manual LED1=%u%%(duty=%u) LED2=%u%%(duty=%u) LED3=%u%%(duty=%u)",
-                led1_percent, s_duties[0], led2_percent, s_duties[1], led3_percent, s_duties[2]);
+    s_targets[0] = duty_from_percent((float)led1_percent);
+    s_targets[1] = duty_from_percent((float)led2_percent);
+    s_targets[2] = duty_from_percent((float)led3_percent);
+    slog_printf("[LIGHT] manual target LED1=%u%%(duty=%u) LED2=%u%%(duty=%u) LED3=%u%%(duty=%u)",
+                led1_percent, s_targets[0], led2_percent, s_targets[1], led3_percent, s_targets[2]);
     actuators_unlock();
     return true;
 }
@@ -149,6 +151,40 @@ void lighting_resume_automatic(void) {
     s_manual = false;
     actuators_unlock();
     slog_write("[LIGHT] automatic light-sensor control resumed");
+}
+
+void lighting_update(void) {
+    actuators_lock();
+    if (!s_ready) {
+        actuators_unlock();
+        return;
+    }
+
+    const uint32_t now = app_millis();
+    const uint32_t elapsed = now - s_last_update_ms;
+    if (elapsed == 0) {
+        actuators_unlock();
+        return;
+    }
+    s_last_update_ms = now;
+
+    // 按经过的时间计算本 tick 允许的最大步进；主循环偶尔被传感器阻塞也不会跳变。
+    uint32_t max_step = ((uint32_t)PWM_MAX_DUTY * elapsed) / LIGHT_RAMP_MS;
+    if (max_step == 0) max_step = 1;
+
+    for (int index = 0; index < 3; ++index) {
+        const uint16_t target = s_targets[index];
+        uint16_t current = s_duties[index];
+        if (current < target) {
+            const uint16_t remain = (uint16_t)(target - current);
+            current = (remain <= max_step) ? target : (uint16_t)(current + max_step);
+        } else if (current > target) {
+            const uint16_t remain = (uint16_t)(current - target);
+            current = (remain <= max_step) ? target : (uint16_t)(current - max_step);
+        }
+        write_duty(index, current);
+    }
+    actuators_unlock();
 }
 
 bool lighting_ready(void) {
@@ -169,7 +205,7 @@ uint8_t lighting_brightness_percent(uint8_t led_index) {
     actuators_lock();
     uint8_t percent = 0;
     if (led_index >= 1 && led_index <= 3) {
-        const uint16_t duty = s_duties[led_index - 1];
+        const uint16_t duty = s_targets[led_index - 1];
         percent = (uint8_t)(((uint32_t)duty * 100U + PWM_MAX_DUTY / 2U) / PWM_MAX_DUTY);
     }
     actuators_unlock();

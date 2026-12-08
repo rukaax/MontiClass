@@ -23,6 +23,8 @@ void lighting_turn_off_automatic(void);
 bool lighting_set_manual(uint8_t led1_percent, uint8_t led2_percent, uint8_t led3_percent);
 void lighting_resume_automatic(void);
 
+/** 主循环调用：按 500 ms 的斜率把实际占空比推向目标值，实现缓升/缓降。 */
+void lighting_update(void);
 bool lighting_ready(void);
 bool lighting_manual_mode(void);
 uint8_t lighting_brightness_percent(uint8_t led_index);

@@ -9,6 +9,7 @@
 #include "buzzer.h"
 #include "cJSON.h"
 #include "config_store.h"
+#include "gts_root_r1_cross_pem.h"
 #include "esp_event.h"
 #include "esp_log.h"
 #include "esp_mac.h"
@@ -38,6 +39,8 @@ static const char *kIntervalKey = "interval_s";
 
 static char s_device_id[32];
 static char s_host[MAX_HOST_LENGTH + 1];
+static char s_hostname[128];
+static char s_path[128];
 static char s_password[MAX_PASSWORD_LENGTH + 1];
 static uint16_t s_port = MQTT_DEFAULT_PORT;
 static uint32_t s_interval_s = MQTT_DEFAULT_REPORT_SECONDS;
@@ -382,10 +385,87 @@ static void mqtt_event_handler(void *arg, esp_event_base_t base, int32_t event_i
 static void start_client(void) {
     if (s_started || s_host[0] == '\0') return;
 
+    // broker 字段兼容三种写法：
+    //   1) 纯域名 + 端口：monticlass.rukaax.top + 1883
+    //   2) 域名 + 路径：monticlass.rukaax.top/mqtt + 443（按端口推断 WSS）
+    //   3) 完整 URI：wss://monticlass.rukaax.top/mqtt
+    const char *src = s_host;
+    esp_mqtt_transport_t transport = MQTT_TRANSPORT_OVER_TCP;
+    uint32_t port = s_port;
+    const char *path = NULL;
+
+    if (strncmp(src, "wss://", 6) == 0) {
+        transport = MQTT_TRANSPORT_OVER_WSS;
+        src += 6;
+    } else if (strncmp(src, "ws://", 5) == 0) {
+        transport = MQTT_TRANSPORT_OVER_WS;
+        src += 5;
+    } else if (strncmp(src, "mqtts://", 8) == 0) {
+        transport = MQTT_TRANSPORT_OVER_SSL;
+        src += 8;
+    } else if (strncmp(src, "ssl://", 6) == 0) {
+        transport = MQTT_TRANSPORT_OVER_SSL;
+        src += 6;
+    } else if (strncmp(src, "mqtt://", 7) == 0) {
+        src += 7;
+    } else if (strncmp(src, "tcp://", 6) == 0) {
+        src += 6;
+    }
+
+    const char *slash = strchr(src, '/');
+    size_t host_len = slash ? (size_t)(slash - src) : strlen(src);
+    if (host_len >= sizeof(s_hostname)) {
+        host_len = sizeof(s_hostname) - 1;
+    }
+    memcpy(s_hostname, src, host_len);
+    s_hostname[host_len] = '\0';
+
+    if (slash != NULL) {
+        snprintf(s_path, sizeof(s_path), "%s", slash);
+        path = s_path;
+    }
+
+    // 允许 host 字段里带 :port
+    char *colon = strrchr(s_hostname, ':');
+    if (colon != NULL && colon[1] != '\0' &&
+        strspn(colon + 1, "0123456789") == strlen(colon + 1)) {
+        port = (uint32_t)atoi(colon + 1);
+        *colon = '\0';
+    }
+
+    // 写了 scheme 但没改端口时，使用 scheme 的默认端口
+    if (port == MQTT_DEFAULT_PORT) {
+        if (transport == MQTT_TRANSPORT_OVER_WSS) {
+            port = 443;
+        } else if (transport == MQTT_TRANSPORT_OVER_SSL) {
+            port = 8883;
+        } else if (transport == MQTT_TRANSPORT_OVER_WS) {
+            port = 80;
+        }
+    }
+
+    // 没写 scheme 时按端口/路径推断：
+    //   8883 -> 原生 MQTTS；80 + path -> ws；443 或带 path -> wss
+    if (transport == MQTT_TRANSPORT_OVER_TCP) {
+        if (port == 8883) {
+            transport = MQTT_TRANSPORT_OVER_SSL;
+        } else if (port == 80 && path != NULL) {
+            transport = MQTT_TRANSPORT_OVER_WS;
+        } else if (port == 443 || path != NULL) {
+            transport = MQTT_TRANSPORT_OVER_WSS;
+        }
+    }
+    if (path == NULL &&
+        (transport == MQTT_TRANSPORT_OVER_WSS || transport == MQTT_TRANSPORT_OVER_WS)) {
+        path = "/";
+    }
+
     esp_mqtt_client_config_t config = {
-        .broker.address.hostname = s_host,
-        .broker.address.port = s_port,
-        .broker.address.transport = MQTT_TRANSPORT_OVER_TCP,
+        .broker.address.hostname = s_hostname,
+        .broker.address.port = port,
+        .broker.address.transport = transport,
+        .broker.address.path = path,
+        .broker.verification.certificate = gts_root_r1_cross_pem,
         .credentials.client_id = s_device_id,
         .credentials.username = s_device_id,
         .credentials.authentication.password = s_password[0] == '\0' ? NULL : s_password,
@@ -399,6 +479,17 @@ static void start_client(void) {
         .buffer.size = 1024,
         .buffer.out_size = 1024,
     };
+    const char *transport_name = "tcp";
+    if (transport == MQTT_TRANSPORT_OVER_SSL) {
+        transport_name = "mqtts";
+    } else if (transport == MQTT_TRANSPORT_OVER_WS) {
+        transport_name = "ws";
+    } else if (transport == MQTT_TRANSPORT_OVER_WSS) {
+        transport_name = "wss";
+    }
+    slog_printf("[MQTT] connect %s:%u %s path=%s", s_hostname, (unsigned)port,
+                transport_name, path == NULL ? "-" : path);
+
     s_client = esp_mqtt_client_init(&config);
     if (s_client == NULL) {
         slog_write("[MQTT] ERROR: client init failed");
@@ -470,6 +561,7 @@ void reporter_update(const SensorData *data) {
 }
 
 const char *reporter_device_id(void) { return s_device_id; }
+const char *reporter_device_password(void) { return s_password; }
 
 MqttStatus reporter_status(void) {
     MqttStatus status = {0};

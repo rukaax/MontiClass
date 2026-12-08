@@ -50,6 +50,8 @@ void reporter_update(const SensorData *data);
 /** 由网络模块通知 STA 是否已连上路由器。 */
 void reporter_set_link_up(bool up);
 const char *reporter_device_id(void);
+/** 设备 MQTT 密钥；仅供固件内部调用云端 AI 决策接口，不通过 WebUI 暴露。 */
+const char *reporter_device_password(void);
 MqttStatus reporter_status(void);
 
 /** 挂载 /api/mqtt（GET 状态、POST 保存配置）、/api/mqtt/publish。 */

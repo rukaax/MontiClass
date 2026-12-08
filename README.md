@@ -202,7 +202,7 @@ CLion 的原生 CMake 集成不适合直接驱动 IDF 工程（它不会调用 `
 1. 没有已保存 Wi-Fi 时，设备创建无密码热点 **`RX-Classroom-demo`**，OLED 显示二维码；
 2. 连接热点后访问 <http://192.168.4.1/>，在“网络连接”页选择 2.4 GHz 路由器；
 3. 联网后通过串口日志或 WebUI「系统信息」页获取 IP，访问 `http://<设备IP>/`；
-4. 依次检查“时间与 NTP”“阈值修改”“执行器调试”，等待 MQ135 约 3 分钟预热。
+4. 依次检查“时间与 NTP”“系统设置”里的自动控制、手动控制与 AI 决策，等待 MQ135 约 3 分钟预热。
 
 ## 硬件变更（相对 Arduino 版）
 
@@ -319,7 +319,7 @@ WebUI 调试：首页「MQTT 上报」卡片可填写 Broker、端口、接入�
 
 所有 HTTP 路径、参数与返回字段与 Arduino 版一致，包括：
 
-- `GET /`、`/thresholds`、`/network`、`/actuators`、`/system`
+- `GET /`、`/settings`、`/network`、`/system`；`/auto`、`/thresholds`、`/actuators` 兼容指向系统设置页
 - `GET /api/status`、`/api/thresholds`、`/api/lighting-config`、`/api/actuator`、`/api/time`、
   `/api/networks`、`/api/system-info`、`/api/system-log`、`/api/mqtt`
 - `POST /api/thresholds`、`/api/lighting-config`、`/api/actuator`、`/api/time`、`/api/wifi`、

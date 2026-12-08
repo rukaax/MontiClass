@@ -118,6 +118,14 @@ button.danger{color:var(--red);border-color:var(--hair)}
 .toggle-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--hair)}
 .fan-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 .quick{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.mode-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--hair);margin-top:8px}
+.mode-group{display:flex;border:1px solid var(--hair);border-radius:4px;overflow:hidden}
+.mode-btn{border:0;background:transparent;color:var(--muted);font:inherit;font-size:13px;padding:6px 16px;cursor:pointer}
+.mode-btn+.mode-btn{border-left:1px solid var(--hair)}
+.mode-btn.active{background:var(--ink);color:#fff}
+.mode-btn:disabled{opacity:.4;cursor:default}
+.servo-dial.disabled{pointer-events:none;opacity:.4}
+
 button.auto{margin-top:16px}
 
 /* ---------- 舵机表盘 ---------- */
@@ -155,9 +163,36 @@ pre{background:var(--hover);border-radius:4px;padding:12px 16px;font-size:12px;l
   .light-row,.number{grid-template-columns:1fr}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
-</style><aside class="sidebar"><div class="sidebar-brand">教室环境监测器</div><nav class="side-nav" aria-label="页面导航"><a class="block-row" href="/"><span class="handle" aria-hidden="true"></span><span>监测首页</span></a><a class="block-row" href="/thresholds"><span class="handle" aria-hidden="true"></span><span>阈值修改</span></a><a class="block-row" href="/network"><span class="handle" aria-hidden="true"></span><span>网络连接</span></a><a class="block-row" href="/actuators" aria-current="page"><span class="handle" aria-hidden="true"></span><span>执行器调试</span></a><a class="block-row" href="/system"><span class="handle" aria-hidden="true"></span><span>系统信息</span></a></nav><div class="sidebar-foot">ESP32-S3 · 教室环境监测</div></aside><main class="doc">
+</style><aside class="sidebar"><div class="sidebar-brand">教室环境监测器</div><nav class="side-nav" aria-label="页面导航"><a class="block-row" href="/"><span class="handle" aria-hidden="true"></span><span>监测首页</span></a><a class="block-row" href="/settings" aria-current="page"><span class="handle" aria-hidden="true"></span><span>系统设置</span></a><a class="block-row" href="/network"><span class="handle" aria-hidden="true"></span><span>网络连接</span></a><a class="block-row" href="/system"><span class="handle" aria-hidden="true"></span><span>系统信息</span></a></nav><div class="sidebar-foot">ESP32-S3 · 教室环境监测</div></aside><main class="doc">
+    <h1>系统设置</h1>
+    <p class="muted">自动控制阈值、手动控制与 AI 决策集中在这里；保存后立即作用于设备。</p>
 
 
+
+
+<section class="card">
+<h2>自动控制策略</h2>
+<p class="muted">自动照明、自动通风与无人延时策略；手动控制与 AI 决策在同一页面下方。</p>
+<div class="grid">
+<div>舵机<div id="autoServoState" class="value">--</div></div>
+<div>风扇<div id="autoFanState" class="value">--</div></div>
+<div>灯光<div id="autoLightingState" class="value">--</div></div>
+</div>
+<p id="autoStatus" class="muted status"></p>
+</section>
+<section class="card">
+<h2>自动策略参数</h2>
+<p class="muted">保存后立即生效；自动调光时段支持跨午夜。</p>
+<form id="f">
+<div class="grid grid-fields"><label class="row slider"><span class="lbl">室外开灯阈值（光照 2）</span><input id="outdoor" name="outdoor" type="range" min="0" max="100" step="1"><output id="outdoorV"></output></label>
+<label class="row slider"><span class="lbl">室内目标光照（光照 1）</span><input id="hold" name="hold" type="range" min="0" max="100" step="1"><output id="holdV"></output></label>
+<label class="row slider"><span class="lbl">空气 AQI 阈值</span><input id="aqi" name="aqi" type="range" min="0" max="500" step="1"><output id="aqiV"></output></label>
+<label class="row slider"><span class="lbl">温度阈值（°C）</span><input id="temperature" name="temperature" type="range" min="0" max="60" step="0.1"><output id="temperatureV"></output></label>
+<label class="row slider"><span class="lbl">湿度阈值（%）</span><input id="humidity" name="humidity" type="range" min="0" max="100" step="1"><output id="humidityV"></output></label>
+<label class="row slider"><span class="lbl">无人关风扇延时（秒）</span><input id="fanTimeout" name="fan_timeout" type="range" min="1" max="86400" step="1"><output id="fanTimeoutV"></output></label>
+<label class="row slider"><span class="lbl">无人关灯延时（秒）</span><input id="lightingTimeout" name="lighting_timeout" type="range" min="1" max="86400" step="1"><output id="lightingTimeoutV"></output></label>
+</div><div class="grid"><label class="row"><span class="lbl">自动调光开始</span><input id="start" name="start" type="time" step="60" required></label><label class="row"><span class="lbl">自动调光结束</span><input id="end" name="end" type="time" step="60" required></label></div>
+<div class="actions"><button type="submit">保存自动控制参数</button></div></form><p id="status" class="muted">读取中…</p></section>
 
 
     <section class="card">
@@ -165,6 +200,13 @@ pre{background:var(--hover);border-radius:4px;padding:12px 16px;font-size:12px;l
       <p class="muted">SG90 位置舵机 GPIO21，半圆拖动对应 0°-180°，右端为 0°，向左递增。</p>
       <div class="readout">
         <span class="muted">舵机角度 / 模式</span><strong id="servoCurrent">--</strong>
+      </div>
+      <div class="mode-row">
+        <span class="muted">控制模式</span>
+        <div class="mode-group">
+          <button type="button" class="mode-btn" data-mode="servo" data-auto="1">自动</button>
+          <button type="button" class="mode-btn" data-mode="servo" data-auto="0">手动</button>
+        </div>
       </div>
       <svg id="servoDial" class="servo-dial" viewBox="0 0 200 120" aria-label="舵机半圆调试环">
         <path class="track" d="M20 100 C20 0 180 0 180 100" pathLength="1"></path>
@@ -180,26 +222,38 @@ pre{background:var(--hover);border-radius:4px;padding:12px 16px;font-size:12px;l
         <button type="button" data-angle="0">0°</button><button type="button" data-angle="90">90°</button
         ><button type="button" data-angle="180">180°</button>
       </div>
-      <button id="autoServo" class="auto" type="button">恢复自动控制</button>
       <p id="servoStatus" class="muted status"></p>
     </section>
     <section class="card">
       <h2>AVC DBTA0420B2U 4 线风扇</h2>
-      <p class="muted">PWM=GPIO42（25 kHz），TACH=GPIO41。任意一项环境超阈值时自动启动，转速由反馈实时显示。</p>
+      <p class="muted">PWM=GPIO42（25 kHz），TACH=GPIO41。手动启停，转速由反馈实时显示。</p>
       <div class="readout"><span class="muted">实测转速</span><strong id="fanCurrent">--</strong
       ><span id="fanMeta" class="muted">--</span></div>
+      <div class="mode-row">
+        <span class="muted">控制模式</span>
+        <div class="mode-group">
+          <button type="button" class="mode-btn" data-mode="fan" data-auto="1">自动</button>
+          <button type="button" class="mode-btn" data-mode="fan" data-auto="0">手动</button>
+        </div>
+      </div>
       <label class="row slider"><span class="lbl">速度 <span id="fanSpeedValue">0%</span></span
         ><input id="fanSpeed" type="range" min="0" max="100" step="1" value="0" /></label>
       <div class="fan-actions">
         <button id="fanStop" type="button">停止</button><button id="fanStart" type="button">启动</button>
       </div>
-      <button id="autoFan" class="auto" type="button">恢复自动控制</button>
       <p id="fanStatus" class="muted status"></p>
       <p id="fanDiag" class="muted status"></p>
     </section>
     <section class="card">
       <h2>LED 灯光</h2>
       <div class="readout"><span class="muted">控制模式</span><strong id="lightingCurrent">--</strong></div>
+      <div class="mode-row">
+        <span class="muted">控制模式</span>
+        <div class="mode-group">
+          <button type="button" class="mode-btn" data-mode="lighting" data-auto="1">自动</button>
+          <button type="button" class="mode-btn" data-mode="lighting" data-auto="0">手动</button>
+        </div>
+      </div>
       <div class="light-row">
         <label for="led1Brightness">LED 1 · GPIO11</label>
         <input id="led1Brightness" type="range" min="0" max="100" step="1" value="0" />
@@ -215,7 +269,6 @@ pre{background:var(--hover);border-radius:4px;padding:12px 16px;font-size:12px;l
         <input id="led3Brightness" type="range" min="0" max="100" step="1" value="0" />
         <output id="led3Value" for="led3Brightness">0%</output>
       </div>
-      <button id="autoLighting" class="auto" type="button">恢复自动调光</button>
       <p id="lightingStatus" class="muted status"></p>
     </section>
     <section class="card">
@@ -226,7 +279,65 @@ pre{background:var(--hover);border-radius:4px;padding:12px 16px;font-size:12px;l
       </label>
       <p id="buzzerStatus" class="muted status"></p>
     </section>
+    
+    <section class="card" id="ai-decision">
+      <h2>AI 决策</h2>
+      <p class="muted">
+        调用平台大模型，上报当前传感器与执行器状态，由模型返回一组执行器设置并直接应用。
+        总开关联动全部执行器：打开后按设定间隔自动决策，关闭后停止；「立即决策」不受开关限制。
+      </p>
+      <label class="toggle-row" for="aiDecisionEnabled">
+        <span>AI 决策总开关（联动全部执行器）</span>
+        <input id="aiDecisionEnabled" type="checkbox" />
+      </label>
+      <label class="row">
+        <span class="lbl">自动决策间隔（秒）</span>
+        <input id="aiDecisionInterval" type="number" min="10" max="3600" step="5" value="60" />
+      </label>
+      <div class="grid">
+        <div>当前执行器<div id="aiDecisionState" class="value">--</div></div>
+        <div>上次决策<div id="aiDecisionTime" class="value">--</div></div>
+      </div>
+      <div class="actions">
+        <button id="aiDecisionRun" type="button">立即决策</button>
+      </div>
+      <p id="aiDecisionStatus" class="muted status">等待决策</p>
+      <p id="aiDecisionReason" class="muted"></p>
+    </section>
+
     <script>
+(() => {
+const ids=['outdoor','hold','aqi','temperature','humidity','fanTimeout','lightingTimeout'];const units={outdoor:'%',hold:'%',aqi:' AQI',temperature:' °C',humidity:'%',fanTimeout:' 秒',lightingTimeout:' 秒'};const $=id=>document.getElementById(id);function render(){ids.forEach(id=>$(id+'V').textContent=$(id).value+units[id]);}ids.forEach(id=>$(id).addEventListener('input',render));async function load(){try{let r=await (await fetch('/api/thresholds',{cache:'no-store'})).json();$('outdoor').value=r.outdoor;$('hold').value=r.hold;$('aqi').value=r.aqi;$('temperature').value=r.temperature;$('humidity').value=r.humidity;$('fanTimeout').value=r.fanTimeout;$('lightingTimeout').value=r.lightingTimeout;$('start').value=r.start;$('end').value=r.end;render();}catch(e){$('status').textContent='读取阈值失败';}}$('f').onsubmit=async e=>{e.preventDefault();$('status').textContent='正在保存…';try{let r=await fetch('/api/thresholds',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(new FormData(e.target))}),j=await r.json();if(!r.ok||!j.ok)throw Error(j.message||r.status);$('status').textContent=j.message||'阈值已保存';}catch(e){$('status').textContent='保存失败：'+e.message;}};load();
+})();
+    </script>
+    <script>
+
+(() => {
+  const $ = (id) => document.getElementById(id);
+  function show() {
+    fetch("/api/actuator", { cache: "no-store" })
+      .then((r) => { if (!r.ok) throw Error("HTTP " + r.status); return r.json(); })
+      .then((s) => {
+        $("autoServoState").textContent = s.ready
+          ? (s.manual ? "手动 · " : "自动 · ") + s.angle + "°"
+          : "PWM 未就绪";
+        $("autoFanState").textContent = s.fanReady
+          ? (s.fanManual ? "手动 · " : "自动 · ") + s.fanSpeed + "%"
+          : "PWM 未就绪";
+        $("autoLightingState").textContent = s.lightingReady
+          ? (s.lightingManual ? "手动" : "自动") + " · " + s.led1Brightness + "/" + s.led2Brightness + "/" + s.led3Brightness + "%"
+          : "PWM 未就绪";
+      })
+      .catch(() => { $("autoStatus").textContent = "读取自动控制状态失败，正在重试"; });
+  }
+  show();
+  setInterval(show, 2000);
+})();
+
+    </script>
+    <script>
+(() => {
+
       const $ = (id) => document.getElementById(id),
         svg = $("servoDial"),
         progress = $("servoProgress"),
@@ -240,14 +351,15 @@ pre{background:var(--hover);border-radius:4px;padding:12px 16px;font-size:12px;l
         pendingFan = null,
         pendingLighting = null,
         pendingBuzzer = null,
-        pendingAuto = null,
         refreshWanted = false,
         forceLightingRefresh = false,
         busy = false,
         failures = 0,
         fanDirection = 1,
         fanRunning = false,
-        lastNonZeroSpeed = 100;
+        lastNonZeroSpeed = 100,
+        lastState = null,
+        modeBusy = false;
       function servoDraw(angle) {
         angle = Math.max(0, Math.min(180, Math.round(Number(angle) || 0)));
         const ratio = angle / 180,
@@ -265,14 +377,7 @@ pre{background:var(--hover);border-radius:4px;padding:12px 16px;font-size:12px;l
         if (busy) return;
         busy = true;
         try {
-          while (pendingAuto !== null || pendingServo !== null || pendingFan !== null || pendingLighting !== null || pendingBuzzer !== null || refreshWanted) {
-            if (pendingAuto !== null) {
-              const command = pendingAuto;
-              pendingAuto = null;
-              await post({ mode: command.mode }, command.statusId, "");
-              refreshWanted = true;
-              continue;
-            }
+          while (pendingServo !== null || pendingFan !== null || pendingLighting !== null || pendingBuzzer !== null || refreshWanted) {
             if (pendingServo !== null) {
               const angle = pendingServo;
               pendingServo = null;
@@ -347,6 +452,12 @@ pre{background:var(--hover);border-radius:4px;padding:12px 16px;font-size:12px;l
           if (!r.ok) throw new Error("HTTP " + r.status);
           const s = await r.json();
           failures = 0;
+          lastState = s;
+          if (!modeBusy) {
+            updateMode("servo", !s.manual);
+            updateMode("fan", !s.fanManual);
+            updateMode("lighting", !s.lightingManual);
+          }
           $("servoCurrent").textContent = s.ready
             ? s.angle + "° · " + (s.manual ? "手动" : "自动")
             : "PWM 未就绪";
@@ -400,19 +511,67 @@ pre{background:var(--hover);border-radius:4px;padding:12px 16px;font-size:12px;l
           }
         }
       }
+      function updateMode(mode, auto) {
+        document.querySelectorAll('[data-mode="' + mode + '"]').forEach((b) => {
+          b.classList.toggle("active", (b.dataset.auto === "1") === auto);
+        });
+        if (mode === "servo") {
+          servoNumber.disabled = auto;
+          document.querySelectorAll("[data-angle]").forEach((b) => (b.disabled = auto));
+          svg.classList.toggle("disabled", auto);
+        } else if (mode === "fan") {
+          fanSpeed.disabled = auto;
+          $("fanStart").disabled = auto;
+          $("fanStop").disabled = auto;
+        } else if (mode === "lighting") {
+          lightSliders.forEach((slider) => (slider.disabled = auto));
+        }
+      }
+
+      async function switchMode(mode, auto) {
+        if (modeBusy) return;
+        modeBusy = true;
+        const s = lastState;
+        const statusId = mode + "Status";
+        try {
+          if (auto) {
+            await post({ mode: mode + "_auto" }, statusId, "已切换自动");
+          } else if (mode === "servo") {
+            await post({ servo_angle: String(s ? s.angle : 0) }, statusId, "已切换手动");
+          } else if (mode === "fan") {
+            await post(
+              { fan_direction: String(s ? s.fanDirection : 1), fan_speed: String(s ? s.fanSpeed : 0) },
+              statusId,
+              "已切换手动",
+            );
+          } else {
+            await post(
+              {
+                led1_brightness: String(s ? s.led1Brightness : 0),
+                led2_brightness: String(s ? s.led2Brightness : 0),
+                led3_brightness: String(s ? s.led3Brightness : 0),
+              },
+              statusId,
+              "已切换手动",
+            );
+          }
+        } finally {
+          modeBusy = false;
+          refreshWanted = true;
+          kick();
+        }
+      }
+
       function queueServo(angle) {
         servoDraw(angle);
-        if (pendingAuto !== null && pendingAuto.mode === "servo_auto") pendingAuto = null;
         pendingServo = Math.max(0, Math.min(180, Math.round(Number(angle) || 0)));
         kick();
       }
       function queueFan(direction) {
-        if (pendingAuto !== null && pendingAuto.mode === "fan_auto") pendingAuto = null;
         pendingFan = { direction: direction, speed: direction === 0 ? 0 : Number(fanSpeed.value) };
         kick();
       }
       function queueLighting() {
-        if (pendingAuto !== null && pendingAuto.mode === "lighting_auto") pendingAuto = null;
         pendingLighting = lightSliders.map((slider, index) => {
           const value = Math.max(0, Math.min(100, Math.round(Number(slider.value) || 0)));
           $("led" + (index + 1) + "Value").textContent = value + "%";
@@ -451,22 +610,10 @@ pre{background:var(--hover);border-radius:4px;padding:12px 16px;font-size:12px;l
       };
       $("fanStop").onclick = () => queueFan(0);
       fanSpeed.oninput = () => queueFan(Number(fanSpeed.value) === 0 ? 0 : 1);
-      $("autoServo").onclick = () => {
-        pendingServo = null;
-        pendingAuto = { mode: "servo_auto", statusId: "servoStatus" };
-        kick();
-      };
-      $("autoFan").onclick = () => {
-        pendingFan = null;
-        pendingAuto = { mode: "fan_auto", statusId: "fanStatus" };
-        kick();
-      };
       lightSliders.forEach((slider) => (slider.oninput = queueLighting));
-      $("autoLighting").onclick = () => {
-        pendingLighting = null;
-        pendingAuto = { mode: "lighting_auto", statusId: "lightingStatus" };
-        kick();
-      };
+      document.querySelectorAll("[data-mode]").forEach((b) => {
+        b.onclick = () => switchMode(b.dataset.mode, b.dataset.auto === "1");
+      });
       buzzerToggle.onchange = () => {
         pendingBuzzer = buzzerToggle.checked;
         kick();
@@ -478,6 +625,86 @@ pre{background:var(--hover);border-radius:4px;padding:12px 16px;font-size:12px;l
       }, 1000);
       refreshWanted = true;
       kick();
+    
+})();
     </script>
-  </main></body>
-</html>
+    <script>
+
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const switchEl = $("aiDecisionEnabled");
+  const intervalEl = $("aiDecisionInterval");
+  const storageKey = "mc_ai_decision_enabled";
+  const intervalKey = "mc_ai_decision_interval";
+  let timer = null;
+  let running = false;
+
+  function readInterval() {
+    const n = Math.round(Number(intervalEl.value));
+    return Math.min(3600, Math.max(10, Number.isFinite(n) ? n : 60));
+  }
+
+  function renderActuator(s) {
+    $("aiDecisionState").textContent = s
+      ? s.led1Brightness + "/" + s.led2Brightness + "/" + s.led3Brightness + "% · 风扇 " + s.fanSpeed + "% · 舵机 " + s.angle + "°"
+      : "--";
+  }
+
+  async function refreshActuator() {
+    try {
+      const r = await fetch("/api/actuator", { cache: "no-store" });
+      if (r.ok) renderActuator(await r.json());
+    } catch {}
+  }
+
+  async function runDecision() {
+    if (running) return;
+    running = true;
+    $("aiDecisionStatus").textContent = "AI 正在读取环境并决策…";
+    try {
+      const r = await fetch("/api/ai-decision", { method: "POST" });
+      const j = await r.json();
+      if (!r.ok || !j.ok) throw Error(j.message || "HTTP " + r.status);
+      $("aiDecisionStatus").textContent = "已应用 AI 决策";
+      $("aiDecisionReason").textContent = j.reason || "";
+      $("aiDecisionTime").textContent = new Date().toLocaleString("zh-CN", { hour12: false });
+      renderActuator({
+        led1Brightness: j.led1, led2Brightness: j.led2, led3Brightness: j.led3,
+        fanSpeed: j.fan_percent, angle: j.servo_angle,
+      });
+    } catch (e) {
+      $("aiDecisionStatus").textContent = "AI 决策失败：" + (e.message || "未知错误");
+    } finally {
+      running = false;
+    }
+  }
+
+  function schedule() {
+    if (timer) clearInterval(timer);
+    timer = null;
+    if (switchEl.checked) timer = setInterval(runDecision, readInterval() * 1000);
+  }
+
+  switchEl.onchange = () => {
+    localStorage.setItem(storageKey, switchEl.checked ? "1" : "0");
+    schedule();
+    if (switchEl.checked) runDecision();
+  };
+  intervalEl.onchange = () => {
+    intervalEl.value = readInterval();
+    localStorage.setItem(intervalKey, intervalEl.value);
+    schedule();
+  };
+  $("aiDecisionRun").onclick = runDecision;
+  switchEl.checked = localStorage.getItem(storageKey) === "1";
+  const savedInterval = Number(localStorage.getItem(intervalKey));
+  intervalEl.value = Number.isFinite(savedInterval) && savedInterval > 0 ? savedInterval : 60;
+  intervalEl.value = readInterval();
+  schedule();
+  if (switchEl.checked) runDecision();
+  refreshActuator();
+  setInterval(refreshActuator, 5000);
+})();
+
+    </script>
+  </main></body></html>

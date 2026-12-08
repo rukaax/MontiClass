@@ -92,6 +92,7 @@ void app_main(void) {
 
         // 第三步：自动策略在 env_control 内决定目标，驱动层再考虑手动覆盖。
         env_apply_automatic(&status, &data, &current, light_sampled);
+        lighting_update();
 
         // 第四步：网络侧的两个消费者（NTP、上报）。
         const bool connected = portal_station_connected();

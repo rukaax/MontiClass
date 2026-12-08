@@ -50,11 +50,14 @@ void app_main(void) {
     slog_write("[boot] Classroom ESP32 monitor (ESP-IDF)");
     log_memory_banner();
 
-    // 低电平触发蜂鸣器：先把引脚拉高并配置输出，避免后续初始化期间误响。
-    buzzer_init();
-
+    // NVS 必须最先初始化：蜂鸣器、MQTT 配置、阈值都要从 NVS 读取，
+    // 之前 buzzer_init() 排在 config_store_init() 之前，nvs_open 失败导致
+    // 每次开机都退回默认值（表现为"蜂鸣器开关保存不住"）。
     Thresholds thresholds;
     config_store_init(&thresholds);
+
+    // 低电平触发蜂鸣器：初始化时读取已保存的启用状态。
+    buzzer_init();
 
     // 先恢复阈值再初始化 OLED，第一张正式画面就使用上次保存的配置。
     oled_controller_begin();

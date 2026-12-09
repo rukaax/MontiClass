@@ -17,3 +17,6 @@ managed_components/
 .agents/
 .aws/
 .codex/
+
+# ESP-IDF trace output
+trace/

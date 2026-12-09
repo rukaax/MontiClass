@@ -147,6 +147,7 @@ bool ai_decision_run(char *reason, size_t reason_size, char *error, size_t error
             if (read < 0) response[0] = '\0';
         }
     }
+    esp_http_client_close(client);
     esp_http_client_cleanup(client);
     if (response == NULL) {
         copy_text(local_error, sizeof(local_error), "AI 服务请求失败");

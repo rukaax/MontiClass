@@ -220,6 +220,7 @@ static void publish_actuator(void) {
     cJSON_AddBoolToObject(root, "buzzer", buzzer_enabled());
     cJSON_AddBoolToObject(root, "manual",
                           lighting_manual_mode() || fan_manual_mode() || servo_manual_mode());
+    cJSON_AddBoolToObject(root, "ai_decision", ai_mode_enabled());
 
     char *json = cJSON_PrintUnformatted(root);
     cJSON_Delete(root);

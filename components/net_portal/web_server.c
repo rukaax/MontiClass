@@ -541,8 +541,9 @@ static esp_err_t wifi_reset_post(httpd_req_t *request) {
 static esp_err_t actuator_get(httpd_req_t *request) {
     sbuf out;
     sbuf_init(&out);
-    sbuf_appendf(&out, "{\"ready\":%s,\"angle\":%u,\"manual\":%s", servo_ready() ? "true" : "false",
-                 servo_current_angle(), servo_manual_mode() ? "true" : "false");
+    sbuf_appendf(&out, "{\"ready\":%s,\"angle\":%u,\"manual\":%s,\"aiDecision\":%s",
+                 servo_ready() ? "true" : "false", servo_current_angle(),
+                 servo_manual_mode() ? "true" : "false", ai_mode_enabled() ? "true" : "false");
     sbuf_appendf(&out, ",\"fanReady\":%s,\"fanRunning\":%s,\"fanManual\":%s",
                  fan_ready() ? "true" : "false", fan_running() ? "true" : "false",
                  fan_manual_mode() ? "true" : "false");
@@ -783,6 +784,7 @@ esp_err_t web_server_start(void) {
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     // 页面、API 与上报路由合计约 28 条，预留足够空间。
     config.max_uri_handlers = 40;
+    config.max_open_sockets = 10;
     config.lru_purge_enable = true;
     config.stack_size = 8192;
     if (httpd_start(&s_http_server, &config) != ESP_OK) {

@@ -3,9 +3,9 @@
 idf_component_register(
     SRCS "net_portal.c" "web_server.c"
     INCLUDE_DIRS "include" "."
-    REQUIRES app_core sensors actuators env_control timekeeper reporter ui
+    REQUIRES app_core sensors actuators env_control timekeeper reporter ui ai_decision ai_mode
              esp_wifi esp_netif spi_flash app_update esp_app_format heap esp_hw_support esp_psram bootloader_support
-             esp_http_client esp-tls espressif__cjson
+             espressif__cjson
     EMBED_FILES
         "web/index.html"
         "web/settings.html"

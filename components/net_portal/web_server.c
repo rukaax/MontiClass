@@ -1,13 +1,13 @@
 #include <math.h>
 #include <stdio.h>
-#include <time.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "actuator_command.h"
+#include "ai_decision.h"
+#include "ai_mode.h"
 #include "app_util.h"
 #include "cJSON.h"
-#include "gts_root_r1_cross_pem.h"
 #include "buzzer.h"
 #include "config_store.h"
 #include "env_control.h"
@@ -15,8 +15,6 @@
 #include "esp_image_format.h"
 #include "esp_flash.h"
 #include "esp_heap_caps.h"
-#include "esp_crt_bundle.h"
-#include "esp_http_client.h"
 #include "esp_http_server.h"
 #include "esp_log.h"
 #include "esp_mac.h"
@@ -643,8 +641,7 @@ static esp_err_t system_info_handler(httpd_req_t *request) {
 
 
 // ---------------------------------------------------------------------------
-// AI 决策：本地 WebUI 触发，ESP32 把当前数据 POST 给平台，平台调用大模型后
-// 返回一组执行器设置。设备端直接应用，因此这个入口本身就是“AI 决策模式”。
+// AI 决策：后台任务按模式/间隔运行，本地 WebUI 也可以立即触发或修改配置。
 // ---------------------------------------------------------------------------
 
 static esp_err_t send_cjson(httpd_req_t *request, const char *status, cJSON *root) {
@@ -668,137 +665,66 @@ static esp_err_t ai_decision_error(httpd_req_t *request, const char *status, con
 }
 
 static esp_err_t ai_decision_post(httpd_req_t *request) {
-    SensorData data;
-    sensors_snapshot(&data);
-
-    cJSON *root = cJSON_CreateObject();
-    if (root == NULL) return ai_decision_error(request, "500 Internal Server Error", "内存不足");
-    cJSON *state = cJSON_AddObjectToObject(root, "state");
-    if (state == NULL) {
-        cJSON_Delete(root);
-        return ai_decision_error(request, "500 Internal Server Error", "内存不足");
-    }
-    if (data.thValid && isfinite(data.temperatureC)) cJSON_AddNumberToObject(state, "temperature", data.temperatureC);
-    if (data.thValid && isfinite(data.humidityPercent)) cJSON_AddNumberToObject(state, "humidity", data.humidityPercent);
-    if (data.mq135WarmedUp && isfinite(data.mq135AqiEstimate)) cJSON_AddNumberToObject(state, "aqi", data.mq135AqiEstimate);
-    if (data.pressureValid && isfinite(data.pressureHpa)) cJSON_AddNumberToObject(state, "pressure", data.pressureHpa);
-    cJSON_AddNumberToObject(state, "light1", data.light1Percent);
-    cJSON_AddNumberToObject(state, "light2", data.light2Percent);
-    cJSON_AddBoolToObject(state, "presence", data.presenceDetected);
-    cJSON_AddNumberToObject(state, "fan_rpm", fan_rpm());
-    // AI 决策需要知道当前时间：白天/傍晚/夜间和上课时段的策略不同。
-    char time_iso[40];
-    rtc_iso_string(time_iso, sizeof(time_iso));
-    if (time_iso[0] != '\0') cJSON_AddStringToObject(state, "time", time_iso);
-    const time_t now_epoch = time(NULL);
-    if (now_epoch > 1700000000) cJSON_AddNumberToObject(state, "timestamp", (double)now_epoch);
-
-    cJSON *actuator = cJSON_AddObjectToObject(state, "actuator");
-    if (actuator == NULL) return ai_decision_error(request, "500 Internal Server Error", "内存不足");
-    cJSON_AddNumberToObject(actuator, "led1", lighting_brightness_percent(1));
-    cJSON_AddNumberToObject(actuator, "led2", lighting_brightness_percent(2));
-    cJSON_AddNumberToObject(actuator, "led3", lighting_brightness_percent(3));
-    cJSON_AddNumberToObject(actuator, "fan_percent", fan_speed_percent());
-    cJSON_AddNumberToObject(actuator, "servo_angle", servo_current_angle());
-    cJSON_AddBoolToObject(actuator, "buzzer", buzzer_enabled());
-
-    char *payload = cJSON_PrintUnformatted(root);
-    cJSON_Delete(root);
-    if (payload == NULL) return ai_decision_error(request, "500 Internal Server Error", "内存不足");
-
-    MqttStatus mqtt = reporter_status();
-    char host[sizeof(mqtt.broker)];
-    snprintf(host, sizeof(host), "%s", mqtt.broker);
-    char *slash = strchr(host, '/');
-    if (slash != NULL) *slash = '\0';
-    if (host[0] == '\0') {
-        cJSON_free(payload);
-        return ai_decision_error(request, "503 Service Unavailable", "MQTT 未配置，无法定位平台地址");
-    }
-    const char *password = reporter_device_password();
-    if (password == NULL || password[0] == '\0') {
-        cJSON_free(payload);
-        return ai_decision_error(request, "503 Service Unavailable", "设备密钥未配置");
-    }
-
-    char url[192];
-    snprintf(url, sizeof(url), "https://%s/api/device/ai-decision", host);
-    esp_http_client_config_t config = {
-        .url = url,
-        .method = HTTP_METHOD_POST,
-        .timeout_ms = 25000,
-        .cert_pem = gts_root_r1_cross_pem,
-    };
-    esp_http_client_handle_t client = esp_http_client_init(&config);
-    if (client == NULL) {
-        cJSON_free(payload);
-        return ai_decision_error(request, "500 Internal Server Error", "HTTP 客户端初始化失败");
-    }
-    esp_http_client_set_header(client, "Content-Type", "application/json");
-    esp_http_client_set_header(client, "X-Device-ID", reporter_device_id());
-    esp_http_client_set_header(client, "X-Device-Key", password);
-    esp_http_client_set_post_field(client, payload, (int)strlen(payload));
-
-    esp_err_t err = esp_http_client_perform(client);
-    const int status = esp_http_client_get_status_code(client);
-    char *response = NULL;
-    if (err == ESP_OK && status == 200) {
-        response = calloc(1, 8192);
-        if (response != NULL) {
-            const int read = esp_http_client_read_response(client, response, 8191);
-            if (read < 0) response[0] = '\0';
-        }
-    }
-    esp_http_client_cleanup(client);
-    cJSON_free(payload);
-
-    if (response == NULL) {
-        return ai_decision_error(request, "502 Bad Gateway", "AI 服务请求失败");
-    }
-    cJSON *parsed = cJSON_Parse(response);
-    free(response);
-    if (parsed == NULL) return ai_decision_error(request, "502 Bad Gateway", "AI 返回格式错误");
-    cJSON *data_obj = cJSON_GetObjectItem(parsed, "data");
-    cJSON *act = data_obj ? cJSON_GetObjectItem(data_obj, "actuator") : NULL;
-    if (act == NULL) {
-        cJSON *msg = data_obj ? cJSON_GetObjectItem(data_obj, "message") : NULL;
-        const char *text = cJSON_IsString(msg) ? msg->valuestring : "AI 未返回执行器配置";
-        cJSON_Delete(parsed);
-        return ai_decision_error(request, "502 Bad Gateway", text);
-    }
-    cJSON *l1 = cJSON_GetObjectItem(act, "led1");
-    cJSON *l2 = cJSON_GetObjectItem(act, "led2");
-    cJSON *l3 = cJSON_GetObjectItem(act, "led3");
-    cJSON *fan = cJSON_GetObjectItem(act, "fan_percent");
-    cJSON *angle = cJSON_GetObjectItem(act, "servo_angle");
-    cJSON *buzzer = cJSON_GetObjectItem(act, "buzzer");
-    if (!cJSON_IsNumber(l1) || !cJSON_IsNumber(l2) || !cJSON_IsNumber(l3) ||
-        !cJSON_IsNumber(fan) || !cJSON_IsNumber(angle) || !cJSON_IsBool(buzzer)) {
-        cJSON_Delete(parsed);
-        return ai_decision_error(request, "502 Bad Gateway", "AI 返回字段不完整");
-    }
-
-    const bool applied = lighting_set_manual((uint8_t)l1->valueint, (uint8_t)l2->valueint,
-                                              (uint8_t)l3->valueint) &&
-                         fan_set_manual(1, (uint8_t)fan->valueint) &&
-                         servo_set_manual_angle((uint16_t)angle->valueint) &&
-                         buzzer_set_enabled(cJSON_IsTrue(buzzer));
-    cJSON *reason = data_obj ? cJSON_GetObjectItem(data_obj, "reason") : NULL;
+    char reason[192] = {0};
+    char error[192] = {0};
+    const bool applied = ai_decision_run(reason, sizeof(reason), error, sizeof(error));
     cJSON *out = cJSON_CreateObject();
+    if (out == NULL) return ai_decision_error(request, "500 Internal Server Error", "内存不足");
     cJSON_AddBoolToObject(out, "ok", applied);
-    cJSON_AddStringToObject(out, "reason", cJSON_IsString(reason) ? reason->valuestring : "");
+    cJSON_AddStringToObject(out, "reason", reason);
     cJSON_AddNumberToObject(out, "led1", lighting_brightness_percent(1));
     cJSON_AddNumberToObject(out, "led2", lighting_brightness_percent(2));
     cJSON_AddNumberToObject(out, "led3", lighting_brightness_percent(3));
     cJSON_AddNumberToObject(out, "fan_percent", fan_speed_percent());
     cJSON_AddNumberToObject(out, "servo_angle", servo_current_angle());
     cJSON_AddBoolToObject(out, "buzzer", buzzer_enabled());
-    cJSON_Delete(parsed);
     if (!applied) {
         cJSON_Delete(out);
-        return ai_decision_error(request, "502 Bad Gateway", "执行器应用失败");
+        return ai_decision_error(request, "502 Bad Gateway", error[0] ? error : "AI 决策失败");
     }
     return send_cjson(request, "200 OK", out);
+}
+
+static esp_err_t ai_decision_config_get(httpd_req_t *request) {
+    char last_run[40], last_reason[192], last_error[192];
+    ai_decision_last_run_iso(last_run, sizeof(last_run));
+    ai_decision_last_reason(last_reason, sizeof(last_reason));
+    ai_decision_last_error(last_error, sizeof(last_error));
+    cJSON *out = cJSON_CreateObject();
+    if (out == NULL) return ai_decision_error(request, "500 Internal Server Error", "内存不足");
+    cJSON_AddBoolToObject(out, "ok", true);
+    cJSON_AddBoolToObject(out, "enabled", ai_mode_enabled());
+    cJSON_AddNumberToObject(out, "interval", ai_mode_interval_seconds());
+    cJSON_AddStringToObject(out, "lastRun", last_run);
+    cJSON_AddStringToObject(out, "lastReason", last_reason);
+    cJSON_AddStringToObject(out, "lastError", last_error);
+    cJSON_AddBoolToObject(out, "lastSuccess", ai_decision_last_success());
+    return send_cjson(request, "200 OK", out);
+}
+
+static esp_err_t ai_decision_config_post(httpd_req_t *request) {
+    char body[256];
+    if (!read_body(request, body, sizeof(body))) {
+        return ai_decision_error(request, "400 Bad Request", "读取参数失败");
+    }
+    char text[32];
+    bool enabled = ai_mode_enabled();
+    if (http_form_get(body, "enabled", text, sizeof(text))) {
+        if (strcmp(text, "1") == 0 || strcmp(text, "true") == 0) enabled = true;
+        else if (strcmp(text, "0") == 0 || strcmp(text, "false") == 0) enabled = false;
+        else return ai_decision_error(request, "400 Bad Request", "enabled 必须为 0 或 1");
+    }
+    uint32_t interval = ai_mode_interval_seconds();
+    if (http_form_get(body, "interval", text, sizeof(text))) {
+        const long value = atol(text);
+        if (value < 10 || value > 3600) {
+            return ai_decision_error(request, "400 Bad Request", "interval 必须在 10-3600 秒");
+        }
+        interval = (uint32_t)value;
+    }
+    ai_mode_set_interval(interval);
+    ai_mode_set_enabled(enabled);
+    return ai_decision_config_get(request);
 }
 
 // ---------------------------------------------------------------------------
@@ -828,6 +754,8 @@ void web_register_routes(httpd_handle_t server) {
         {.uri = "/api/actuator", .method = HTTP_GET, .handler = actuator_get},
         {.uri = "/api/actuator", .method = HTTP_POST, .handler = actuator_post},
         {.uri = "/api/ai-decision", .method = HTTP_POST, .handler = ai_decision_post},
+        {.uri = "/api/ai-decision/config", .method = HTTP_GET, .handler = ai_decision_config_get},
+        {.uri = "/api/ai-decision/config", .method = HTTP_POST, .handler = ai_decision_config_post},
         {.uri = "/api/system-log", .method = HTTP_GET, .handler = system_log_get},
         {.uri = "/api/system-log/clear", .method = HTTP_POST, .handler = system_log_clear},
         {.uri = "/api/system-info", .method = HTTP_GET, .handler = system_info_handler},

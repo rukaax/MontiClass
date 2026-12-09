@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "ai_mode.h"
 #include "app_util.h"
 #include "buzzer.h"
 #include "cJSON.h"
@@ -297,6 +298,70 @@ static void handle_command(const char *payload, size_t length) {
     const char *id = cJSON_IsString(id_item) ? id_item->valuestring : "";
     bool ok = true;
     const char *error = NULL;
+
+    // 云端模式：auto / manual / ai，或单路 servo_auto / fan_auto / lighting_auto。
+    const cJSON *mode_item = cJSON_GetObjectItem(root, "mode");
+    if (cJSON_IsString(mode_item)) {
+        const char *mode = mode_item->valuestring;
+        if (strcmp(mode, "auto") == 0) {
+            servo_resume_automatic();
+            fan_resume_automatic();
+            lighting_resume_automatic();
+            ai_mode_set_enabled(false);
+        } else if (strcmp(mode, "manual") == 0) {
+            ai_mode_set_enabled(false);
+            if (servo_ready()) servo_set_manual_angle(servo_current_angle());
+            if (fan_ready()) fan_set_manual(fan_direction(), fan_speed_percent());
+            if (lighting_ready()) {
+                lighting_set_manual(lighting_brightness_percent(1), lighting_brightness_percent(2),
+                                    lighting_brightness_percent(3));
+            }
+        } else if (strcmp(mode, "ai") == 0) {
+            ai_mode_set_enabled(true);
+            ai_mode_request_run();
+        } else if (strcmp(mode, "servo_auto") == 0) {
+            servo_resume_automatic();
+            ai_mode_set_enabled(false);
+        } else if (strcmp(mode, "fan_auto") == 0) {
+            fan_resume_automatic();
+            ai_mode_set_enabled(false);
+        } else if (strcmp(mode, "lighting_auto") == 0) {
+            lighting_resume_automatic();
+            ai_mode_set_enabled(false);
+        } else if (strcmp(mode, "servo_manual") == 0) {
+            if (servo_ready()) servo_set_manual_angle(servo_current_angle());
+            ai_mode_set_enabled(false);
+        } else if (strcmp(mode, "fan_manual") == 0) {
+            if (fan_ready()) fan_set_manual(fan_direction(), fan_speed_percent());
+            ai_mode_set_enabled(false);
+        } else if (strcmp(mode, "lighting_manual") == 0) {
+            if (lighting_ready()) {
+                lighting_set_manual(lighting_brightness_percent(1), lighting_brightness_percent(2),
+                                    lighting_brightness_percent(3));
+            }
+            ai_mode_set_enabled(false);
+        } else {
+            ok = false;
+            error = "unknown mode";
+        }
+    }
+
+    // 只要云端携带执行器数值，整体切换为手动；未给出的通道保持当前值。
+    const bool has_actuator = cJSON_GetObjectItem(root, "led1") != NULL ||
+                              cJSON_GetObjectItem(root, "led2") != NULL ||
+                              cJSON_GetObjectItem(root, "led3") != NULL ||
+                              cJSON_GetObjectItem(root, "fan_percent") != NULL ||
+                              cJSON_GetObjectItem(root, "servo_angle") != NULL ||
+                              cJSON_GetObjectItem(root, "buzzer") != NULL;
+    if (has_actuator) {
+        ai_mode_set_enabled(false);
+        if (servo_ready()) servo_set_manual_angle(servo_current_angle());
+        if (fan_ready()) fan_set_manual(fan_direction(), fan_speed_percent());
+        if (lighting_ready()) {
+            lighting_set_manual(lighting_brightness_percent(1), lighting_brightness_percent(2),
+                                lighting_brightness_percent(3));
+        }
+    }
 
     // 灯光：带任意一路即整体进入手动模式，未给出的通道保持当前值。
     const cJSON *led1 = cJSON_GetObjectItem(root, "led1");

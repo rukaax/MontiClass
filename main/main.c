@@ -9,6 +9,7 @@
  *   4. 上报模块、HTTPS API、Wi-Fi 与 WebUI；
  *   5. 旋钮与传感器（最后开始 MQ135 三分钟预热计时）。
  */
+#include "ai_decision.h"
 #include "app_util.h"
 #include "buzzer.h"
 #include "config_store.h"
@@ -68,6 +69,7 @@ void app_main(void) {
     lighting_init();
 
     reporter_begin();
+    ai_decision_begin();
     portal_begin();
 
     sensors_begin();

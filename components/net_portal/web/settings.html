@@ -634,9 +634,6 @@ const ids=['outdoor','hold','aqi','temperature','humidity','fanTimeout','lightin
   const $ = (id) => document.getElementById(id);
   const switchEl = $("aiDecisionEnabled");
   const intervalEl = $("aiDecisionInterval");
-  const storageKey = "mc_ai_decision_enabled";
-  const intervalKey = "mc_ai_decision_interval";
-  let timer = null;
   let running = false;
 
   function readInterval() {
@@ -655,6 +652,48 @@ const ids=['outdoor','hold','aqi','temperature','humidity','fanTimeout','lightin
       const r = await fetch("/api/actuator", { cache: "no-store" });
       if (r.ok) renderActuator(await r.json());
     } catch {}
+  }
+
+  function renderConfig(c) {
+    if (!c) return;
+    switchEl.checked = !!c.enabled;
+    if (document.activeElement !== intervalEl) intervalEl.value = c.interval || 60;
+    $("aiDecisionTime").textContent = c.lastRun || "--";
+    $("aiDecisionReason").textContent = c.lastReason || c.lastError || "";
+    if (c.enabled) {
+      $("aiDecisionStatus").textContent = "AI 决策运行中，每 " + (c.interval || 60) + " 秒执行一次";
+    } else {
+      $("aiDecisionStatus").textContent = "AI 决策已关闭";
+    }
+    if (c.lastError) $("aiDecisionStatus").textContent = "上次决策失败：" + c.lastError;
+  }
+
+  async function loadConfig() {
+    try {
+      const r = await fetch("/api/ai-decision/config", { cache: "no-store" });
+      if (!r.ok) return;
+      renderConfig(await r.json());
+    } catch {}
+  }
+
+  async function saveConfig() {
+    intervalEl.value = readInterval();
+    const body = new URLSearchParams({
+      enabled: switchEl.checked ? "1" : "0",
+      interval: String(intervalEl.value),
+    });
+    try {
+      const r = await fetch("/api/ai-decision/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body,
+      });
+      const j = await r.json();
+      if (!r.ok || !j.ok) throw Error(j.message || "HTTP " + r.status);
+      renderConfig(j);
+    } catch (e) {
+      $("aiDecisionStatus").textContent = "保存 AI 配置失败：" + (e.message || "未知错误");
+    }
   }
 
   async function runDecision() {
@@ -679,30 +718,12 @@ const ids=['outdoor','hold','aqi','temperature','humidity','fanTimeout','lightin
     }
   }
 
-  function schedule() {
-    if (timer) clearInterval(timer);
-    timer = null;
-    if (switchEl.checked) timer = setInterval(runDecision, readInterval() * 1000);
-  }
-
-  switchEl.onchange = () => {
-    localStorage.setItem(storageKey, switchEl.checked ? "1" : "0");
-    schedule();
-    if (switchEl.checked) runDecision();
-  };
-  intervalEl.onchange = () => {
-    intervalEl.value = readInterval();
-    localStorage.setItem(intervalKey, intervalEl.value);
-    schedule();
-  };
+  switchEl.onchange = saveConfig;
+  intervalEl.onchange = saveConfig;
   $("aiDecisionRun").onclick = runDecision;
-  switchEl.checked = localStorage.getItem(storageKey) === "1";
-  const savedInterval = Number(localStorage.getItem(intervalKey));
-  intervalEl.value = Number.isFinite(savedInterval) && savedInterval > 0 ? savedInterval : 60;
-  intervalEl.value = readInterval();
-  schedule();
-  if (switchEl.checked) runDecision();
+  loadConfig();
   refreshActuator();
+  setInterval(loadConfig, 5000);
   setInterval(refreshActuator, 5000);
 })();
 
